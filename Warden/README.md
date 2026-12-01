@@ -20,23 +20,9 @@ Rebuilt from the old *D2L Tabs Automate* class project (used only as a template)
   the launchable links. Warden Launcher renders them as cards.
 - **Open one / open a group** — one click launches a single link or every link in a
   group.
-- **Rearrange connection cards** — the **Reorder** switch above the Links list turns
-  on a drag grip on every card. Drop a card in a new spot (or, at two columns, a
-  new column) and the new order is PUT straight to `dashboards/warden_links` through the
-  same Worker. Warden's Keychain listens on that document with `onSnapshot`, so an
-  open Warden tab re-renders in the new order within a second — and the popup polls
-  every 5s, so an edit made in Warden shows up here without reopening. Groups with no
-  link items aren't rendered but are round-tripped untouched, and a one-column
-  reorder carries each card's existing column forward instead of flattening the
-  app's two-column layout. See `warden-card-drag.js` and `persistOrder()` in
-  `popup.js`. The switch is off by default and its state is remembered.
-- **Read-mostly mirror** — reads `dashboards/warden_links` in Firestore, the exact document
-  Keychain uses, and reflects it live. **Card order is the one thing this popup
-  writes**; all other editing (add/remove links, groups, colours) happens in the
-  **Warden app → Keychain**.
-- **Tab-aware settings button** — on the **Links** tab the ⚙ opens TaskHub deep-linked
-  straight to Keychain (`…/A1/#keychain` — the installed PWA if the browser routes it,
-  otherwise a tab). On the **Passwords** tab the ⚙ opens Warden's own settings page.
+- **Rearrange cards and links** — drag a connection by its header or a link by its row. Move links within and between cards. Hold for 300 ms on touch. Both the website and toolbar save card and link order to the same Links document. The toolbar preserves hidden non-link items and saved desktop columns.
+- **Open the matching app tab** — the toolbar gear opens Warden on the current section and reuses an existing Warden tab.
+- **API Keys** — save encrypted keys and tokens with custom fields and rotation history. The app imports and exports .env files. The toolbar can copy a value or fill the chosen field on the active page.
 - **Passwords** — an end-to-end **encrypted** credential warden with **autofill**. The
   popup fetches the encrypted `dashboards/warden_pw` document through the
   **`warden-pw-sync`** Worker, unlocks locally with your **master password**
@@ -167,10 +153,7 @@ Files:
 > `chrome.scripting.executeScript`, which would have required `<all_urls>` host
 > permissions and a re-approval prompt. Same isolated world either way.
 
-The extension ships only the files listed above (see `WARDEN_FILES` in the Index
-app's packager). This folder also holds the **Index app's PWA warden modules**,
-which the extension does not package but which live here so both the app and the
-extension share a single `warden-crypto.js` (identical crypto core):
+The installer packages runtime files under Warden/ from a single GitHub revision. Worker source, tests and developer documentation stay outside the ZIP.
 
 | File | Role |
 |------|------|
@@ -264,10 +247,12 @@ random per-file key, so a gate there would protect nothing.
 
 ### 3. Load the extension
 
-1. Open `chrome://extensions` (or `brave://extensions`, `edge://extensions`).
-2. Turn on **Developer mode**.
-3. **Load unpacked** → select the `Warden` folder.
-4. Pin it, click the icon — your Keychain groups appear.
+1. Open Warden and click **Install Warden Launcher**. Each click checks the current main revision on GitHub and downloads a versioned ZIP when all files from that revision are available.
+2. Extract the ZIP. In desktop Brave, Chrome, or Edge, open the extensions page and enable **Developer mode**.
+3. Click **Load unpacked** and select the extracted Warden folder containing manifest.json.
+4. To update an existing unpacked install, download the current ZIP, replace the files in the existing unpacked folder, then click **Reload** on the extension card.
+
+When publishing this update, deploy the Links worker from Warden/workers/warden-links in Veda’s Cloudflare account. It sends the app’s tab order to the Launcher and preserves that order when the Launcher saves a card or link move.
 
 ---
 

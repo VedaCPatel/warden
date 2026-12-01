@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Warden Launcher",
-  "version": "1.0.0",
-  "description": "Veda's links, logins, cards & ID documents - synced with Warden. Autofill, attach a document scan to an upload field, launch a whole tab group in one click, and rearrange your connection cards from the toolbar.",
+  "version": "1.1.1",
+  "description": "Launch saved link groups and manage their order. Find and autofill logins, cards, ID documents and API keys from Warden.",
   "permissions": [
     "tabs",
     "tabGroups",

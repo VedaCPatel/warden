@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// content.js — Warden extension · inline autofill dropdowns (logins + payments)
+// content.js — Warden extension · inline autofill dropdowns
 //
-// Two independent offers share one Shadow-DOM popover:
+// Fillable logins, cards, and ID documents share one Shadow DOM popover.
 //
 //   LOGINS   — focus a username/password field → your saved logins for this
 //              site. Unchanged from before, and still TOP-FRAME ONLY, so
@@ -50,6 +50,7 @@
 
   const host = location.hostname.replace(/^www\./, "");
   let box = null, shadow = null, anchor = null, hideTimer = null, mode = "login";
+  let request = 0, dismissed = null;
 
   // Ask the background for live matches on EVERY focus (no persistent cache), so
   // a just-unlocked warden works without reloading and a lock takes effect on the
@@ -86,7 +87,7 @@
       if (msg.action === "wardenLockChanged") {
         if (!msg.unlocked) { hide(); return; }
         const active = document.activeElement;
-        if (active && fieldMode(active)) show(active);
+        if (active && active !== dismissed && fieldMode(active)) show(active);
         return;
       }
 
@@ -151,17 +152,13 @@
   function isIdField(elm) {
     try { return !!(self.WardenIdFill && self.WardenIdFill.isIdField(elm)); } catch (e) { return false; }
   }
-  // An unmistakable identity field (a "Driver's licence number" box) is worth
-  // telling the user their warden is locked; a maybe-field is not.
-  function isStrongIdField(elm) {
-    try { return !!(self.WardenIdFill && self.WardenIdFill.isStrong(self.WardenIdFill.classify(elm))); } catch (e) { return false; }
-  }
   // Which dropdown (if any) this field wants. Card fields are checked FIRST so a
   // CVV input that a site marked type="password" (with autocomplete="cc-csc")
   // offers cards rather than logins. ID docs come next: warden-idfill.js already
   // refuses anything the card filler claimed, so a checkout's State/ZIP can
   // never be hijacked away from Payments.
   function fieldMode(elm) {
+    if (!elm || elm.disabled || elm.readOnly) return "";
     if (isCardField(elm)) return "payment";
     if (isIdField(elm)) return "iddoc";
     if (IS_TOP && isLoginField(elm)) return "login";
@@ -199,79 +196,94 @@
     }
     return { user, pw };
   }
+  function canWrite(input) { return !!input && !input.disabled && !input.readOnly; }
   function setVal(input, val) {
-    if (!input) return;
+    if (!canWrite(input)) return;
     const proto = input.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(proto, "value").set.call(input, val);
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
   }
   function fill(cred) {
+    if (!anchor) return;
     const f = fieldsFor(anchor);
-    if (f.user && cred.username) setVal(f.user, cred.username);
-    if (f.pw && cred.password) setVal(f.pw, cred.password);
+    const user = anchor.type === "password" ? f.user : anchor;
+    if (user && cred.username) setVal(user, cred.username);
+    const password = anchor.type === "password" ? anchor : f.pw;
+    if (password && cred.password) setVal(password, cred.password);
     hide();
   }
   // Payments: we only send the id. The background decrypts and fills this frame.
   async function fillCard(card) {
+    const activeRequest = request;
     const wrap = shadow && shadow.getElementById("wrap");
     if (wrap) wrap.querySelectorAll(".v-item").forEach((n) => { n.style.opacity = ".5"; n.style.pointerEvents = "none"; });
     const r = await ask({ action: "wardenFillCard", id: card.id }, { ok: false });
+    if (request !== activeRequest) return;
     if (r.ok && !r.cvvFilled && r.cvvFresh === false) {
       // Everything but the security code went in — say so instead of failing.
       note("Filled without the security code — unlock Warden again to include it.");
-      setTimeout(hide, 2600);
+      hideLater(2600, activeRequest);
       return;
     }
-    if (!r.ok) { note(r.locked ? "Warden locked — open the Warden popup to unlock." : "No card fields found here."); setTimeout(hide, 2200); return; }
+    if (!r.ok) { note(r.locked ? "Warden locked — open the Warden popup to unlock." : "No card fields found here."); hideLater(2200, activeRequest); return; }
     hide();
   }
   // ID docs: like cards, we send only the id. For a text form the background
   // fills it; for an upload field it sends back the decrypted bytes to attach.
   async function useIdDoc(doc) {
+    const activeRequest = request;
     const wrap = shadow && shadow.getElementById("wrap");
     if (wrap) wrap.querySelectorAll(".v-item").forEach((n) => { n.style.opacity = ".5"; n.style.pointerEvents = "none"; });
     const wantsFile = !!(anchor && self.WardenIdFill && self.WardenIdFill.isIdFileField(anchor));
     if (wantsFile) {
-      if (!doc.files) { note("That document has no scan saved yet."); setTimeout(hide, 2400); return; }
+      if (!doc.files) { note("That document has no scan saved yet."); hideLater(2400, activeRequest); return; }
       note("Decrypting scan…");
       const r = await ask({ action: "wardenAttachIdFile", id: doc.id }, { ok: false });
+      if (request !== activeRequest) return;
       if (!r.ok) {
         note(r.locked ? "Warden locked — open the Warden popup to unlock."
           : r.error === "pending" ? "That scan hasn't finished uploading yet."
           : r.error === "too-large" ? "That scan is too large to attach."
           : "Couldn't attach that scan here.");
-        setTimeout(hide, 2600);
+        hideLater(2600, activeRequest);
         return;
       }
       hide();
       return;
     }
     const r = await ask({ action: "wardenFillIdDoc", id: doc.id }, { ok: false });
+    if (request !== activeRequest) return;
     if (r.ok && r.numberWithheld) {
       note("Filled without the number — unlock Warden again to include it.");
-      setTimeout(hide, 2600);
+      hideLater(2600, activeRequest);
       return;
     }
-    if (!r.ok) { note(r.locked ? "Warden locked — open the Warden popup to unlock." : "No ID fields found here."); setTimeout(hide, 2200); return; }
+    if (!r.ok) { note(r.locked ? "Warden locked — open the Warden popup to unlock." : "No ID fields found here."); hideLater(2200, activeRequest); return; }
     hide();
+  }
+  function hideLater(ms, activeRequest) {
+    setTimeout(() => { if (request === activeRequest) hide(); }, ms);
   }
   function note(text) {
     const wrap = shadow && shadow.getElementById("wrap");
     if (!wrap) return;
-    wrap.innerHTML = '<div class="v-head">' + headIcon() + esc(headLabel()) + '</div><div class="v-msg">' + esc(text) + "</div>";
+    wrap.innerHTML = header() + '<div class="v-msg">' + esc(text) + "</div>";
   }
 
   // ── dropdown UI (Shadow DOM, isolated from page CSS) ───────────────────────
   function ensureBox() {
     if (box) return;
     box = document.createElement("div");
-    box.style.cssText = "position:absolute;z-index:2147483647;top:0;left:0;";
+    box.style.cssText = "display:none;position:absolute;z-index:2147483647;top:0;left:0;";
     shadow = box.attachShadow({ mode: "open" });
     const style = document.createElement("style");
     style.textContent = `
       .v-wrap{font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#26272A;border:1px solid #4A4B52;border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.55);overflow:hidden;min-width:230px;max-width:340px}
       .v-head{display:flex;align-items:center;gap:6px;padding:8px 11px;border-bottom:1px solid #3D3E43;color:#8D769A;font-size:11px;font-weight:800;letter-spacing:.3px}
+      .v-close{margin-left:auto;display:grid;place-items:center;width:26px;height:26px;flex:none;background:transparent;color:inherit;border:1px solid currentColor;border-radius:5px;cursor:pointer;padding:0}
+      .v-close:hover,.v-close:focus-visible{background:#ffffff18;outline:2px solid currentColor;outline-offset:1px}
+      .v-close svg{width:14px;height:14px}
       .v-dot{width:14px;height:14px}
       .v-item{display:flex;align-items:center;gap:9px;padding:9px 11px;cursor:pointer;border-top:1px solid #303135}
       .v-item:first-of-type{border-top:none}
@@ -296,6 +308,7 @@
     shadow.appendChild(style);
     const wrap = document.createElement("div"); wrap.className = "v-wrap"; wrap.id = "wrap";
     shadow.appendChild(wrap);
+    wrap.addEventListener("click", (e) => { if (e.target.closest(".v-close")) dismiss(); });
     // keep focus in the page field while interacting
     box.addEventListener("mousedown", (e) => e.preventDefault());
     document.documentElement.appendChild(box);
@@ -312,70 +325,56 @@
   function headIcon() { return mode === "payment" ? cardIconSVG() : mode === "iddoc" ? idIconSVG() : keyIconSVG(); }
   function headLabel() { return mode === "payment" ? "Warden Payments" : mode === "iddoc" ? "Warden ID Docs" : "Warden Autofill"; }
 
+  function header() {
+    return '<div class="v-head">' + headIcon() + esc(headLabel()) +
+      '<button class="v-close" type="button" aria-label="Close autofill suggestions" title="Close autofill suggestions">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>';
+  }
+
   function renderLogins(state) {
-    let html = '<div class="v-head">' + keyIconSVG() + "Warden Autofill</div>";
-    if (state.unlocked && state.creds.length) {
-      html += state.creds.map((c, i) =>
-        '<div class="v-item" data-i="' + i + '"><img class="v-ic" src="' + (function(h){h=String(h||'').replace(/^www\./,'');if(!h)return '';var n=0;for(var i=0;i<h.length;i++)n=(n*31+h.charCodeAt(i))>>>0;var c=/^[a-z0-9]/i.test(h)?h.charAt(0).toUpperCase():'#';return 'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' +'<rect width="64" height="64" rx="14" fill="'+['#f1b0c4','#f6c29e','#f1e19e','#cfe39c','#a9dcb4','#9bd8d0','#a3c8ec','#c3aee6','#e795ae','#f0ac7e','#e7d07e','#b9d683','#8fc99c','#82c6be','#8aafe2','#ab92dc'][n%16]+'"/>' +'<text x="32" y="44" font-family="system-ui,sans-serif" font-size="34" font-weight="600" fill="#2e2833" text-anchor="middle">'+c+'</text></svg>');})(host) + '" alt=""><div class="v-txt"><div class="v-t">' +
-        esc(c.title || host) + '</div><div class="v-u">' + esc(c.username || "(no username)") + "</div></div></div>"
-      ).join("");
-      html += '<div class="v-foot">' + state.creds.length + " login" + (state.creds.length === 1 ? "" : "s") + " · Warden</div>";
-    } else if (state.unlocked) {
-      html += '<div class="v-msg">No saved logins for <b>' + esc(host) + "</b>.</div>";
-    } else {
-      html += '<div class="v-msg">Warden is locked. Click the <b>Warden</b> toolbar icon → <b>Passwords</b> to unlock, then reload.</div>';
-    }
+    let html = header();
+    html += state.creds.map((c, i) =>
+      '<div class="v-item" data-i="' + i + '"><img class="v-ic" src="' + (function(h){h=String(h||'').replace(/^www\./,'');if(!h)return '';var n=0;for(var i=0;i<h.length;i++)n=(n*31+h.charCodeAt(i))>>>0;var c=/^[a-z0-9]/i.test(h)?h.charAt(0).toUpperCase():'#';return 'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' +'<rect width="64" height="64" rx="14" fill="'+['#f1b0c4','#f6c29e','#f1e19e','#cfe39c','#a9dcb4','#9bd8d0','#a3c8ec','#c3aee6','#e795ae','#f0ac7e','#e7d07e','#b9d683','#8fc99c','#82c6be','#8aafe2','#ab92dc'][n%16]+'"/>' +'<text x="32" y="44" font-family="system-ui,sans-serif" font-size="34" font-weight="600" fill="#2e2833" text-anchor="middle">'+c+'</text></svg>');})(host) + '" alt=""><div class="v-txt"><div class="v-t">' +
+      esc(c.title || host) + '</div><div class="v-u">' + esc(c.username || "(no username)") + "</div></div></div>"
+    ).join("");
+    html += '<div class="v-foot">' + state.creds.length + " login" + (state.creds.length === 1 ? "" : "s") + " · Warden</div>";
     return html;
   }
   function renderCards(state) {
-    let html = '<div class="v-head">' + cardIconSVG() + "Warden Payments</div>";
-    if (state.unlocked && state.cards.length) {
-      html += state.cards.map((c, i) => {
-        const cls = c.expiryState === "expired" ? " bad" : c.expiryState === "expiring" ? " warn" : "";
-        return '<div class="v-item" data-i="' + i + '"><span class="v-mark">' + (c.mark || "") + '</span><div class="v-txt"><div class="v-t">' +
-          (c.favorite ? '<span class="v-star"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2-5.5-2.9-5.5 2.9 1-6.2L3 9.6l6.2-.9Z"/></svg></span>' : "") + esc(c.title) +
-          '</div><div class="v-u">' + esc(c.masked || c.subtitle) + '</div></div>' +
-          (c.expiry ? '<span class="v-exp' + cls + '">' + esc(c.expiryState === "expired" ? "EXP" : c.expiry) + "</span>" : "") + "</div>";
-      }).join("");
-      html += '<div class="v-foot">' + (state.cvvFresh ? "" : "Security code needs a fresh unlock · ") +
-        state.cards.length + " card" + (state.cards.length === 1 ? "" : "s") + " · Warden</div>";
-    } else if (state.unlocked) {
-      html += '<div class="v-msg">No saved payment methods. Add one in the <b>Warden app → Payments</b>.</div>';
-    } else {
-      html += '<div class="v-msg">Warden is locked. Click the <b>Warden</b> toolbar icon → <b>Payments</b> to unlock, then reload.</div>';
-    }
+    let html = header();
+    html += state.cards.map((c, i) => {
+      const cls = c.expiryState === "expired" ? " bad" : c.expiryState === "expiring" ? " warn" : "";
+      return '<div class="v-item" data-i="' + i + '"><span class="v-mark">' + (c.mark || "") + '</span><div class="v-txt"><div class="v-t">' +
+        (c.favorite ? '<span class="v-star"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2-5.5-2.9-5.5 2.9 1-6.2L3 9.6l6.2-.9Z"/></svg></span>' : "") + esc(c.title) +
+        '</div><div class="v-u">' + esc(c.masked || c.subtitle) + '</div></div>' +
+        (c.expiry ? '<span class="v-exp' + cls + '">' + esc(c.expiryState === "expired" ? "EXP" : c.expiry) + "</span>" : "") + "</div>";
+    }).join("");
+    html += '<div class="v-foot">' + (state.cvvFresh ? "" : "Security code needs a fresh unlock · ") +
+      state.cards.length + " card" + (state.cards.length === 1 ? "" : "s") + " · Warden</div>";
     return html;
   }
   // The scan is shown BLURRED here exactly as it is in the app and the popup —
   // a dropdown on a random web page is the last place a readable licence should
   // appear.
   function renderIdDocs(state, wantsFile) {
-    let html = '<div class="v-head">' + idIconSVG() + "Warden ID Docs</div>";
-    const list = wantsFile ? state.docs.filter((d) => d.files > 0) : state.docs;
-    if (state.unlocked && list.length) {
-      html += list.map((d) => {
-        const cls = d.expiryState === "expired" ? " bad" : d.expiryState === "expiring" ? " warn" : "";
-        const mark = d.thumb
-          ? '<span class="v-idthumb"><img src="' + esc(d.thumb) + '" alt=""></span>'
-          : '<span class="v-mark">' + idIconSVG() + "</span>";
-        const sub = wantsFile
-          ? d.files + " file" + (d.files === 1 ? "" : "s")
-          : (d.masked || d.subtitle || d.typeLabel);
-        return '<div class="v-item" data-id="' + esc(d.id) + '">' + mark +
-          '<div class="v-txt"><div class="v-t">' + esc(d.title) + "</div>" +
-          '<div class="v-u">' + esc(sub) + "</div></div>" +
-          (d.expiry ? '<span class="v-exp' + cls + '">' + esc(d.expiryState === "expired" ? "EXP" : d.expiry) + "</span>" : "") +
-          "</div>";
-      }).join("");
-      html += '<div class="v-foot">' + (wantsFile ? "Attaches the decrypted scan · " : "") +
-        list.length + " document" + (list.length === 1 ? "" : "s") + " · Warden</div>";
-    } else if (state.unlocked) {
-      html += '<div class="v-msg">' + (wantsFile
-        ? "None of your ID documents have a scan saved. Add one in the <b>Warden app → ID Docs</b>."
-        : "No ID documents yet. Add one in the <b>Warden app → ID Docs</b>.") + "</div>";
-    } else {
-      html += '<div class="v-msg">Warden is locked. Click the <b>Warden</b> toolbar icon → <b>ID Docs</b> to unlock, then reload.</div>';
-    }
+    let html = header();
+    const list = state.docs;
+    html += list.map((d) => {
+      const cls = d.expiryState === "expired" ? " bad" : d.expiryState === "expiring" ? " warn" : "";
+      const mark = d.thumb
+        ? '<span class="v-idthumb"><img src="' + esc(d.thumb) + '" alt=""></span>'
+        : '<span class="v-mark">' + idIconSVG() + "</span>";
+      const sub = wantsFile
+        ? d.files + " file" + (d.files === 1 ? "" : "s")
+        : (d.masked || d.subtitle || d.typeLabel);
+      return '<div class="v-item" data-id="' + esc(d.id) + '">' + mark +
+        '<div class="v-txt"><div class="v-t">' + esc(d.title) + "</div>" +
+        '<div class="v-u">' + esc(sub) + "</div></div>" +
+        (d.expiry ? '<span class="v-exp' + cls + '">' + esc(d.expiryState === "expired" ? "EXP" : d.expiry) + "</span>" : "") +
+        "</div>";
+    }).join("");
+    html += '<div class="v-foot">' + (wantsFile ? "Attaches the decrypted scan · " : "") +
+      list.length + " document" + (list.length === 1 ? "" : "s") + " · Warden</div>";
     return html;
   }
   function render(state) {
@@ -404,52 +403,85 @@
     box.style.left = (window.scrollX + r.left) + "px";
     box.style.display = "block";
   }
-  function hide() { if (box) box.style.display = "none"; anchor = null; }
+  function hide() {
+    request++;
+    clearTimeout(hideTimer);
+    if (box) {
+      box.style.display = "none";
+      shadow.getElementById("wrap").replaceChildren();
+    }
+    anchor = null;
+  }
+  function dismiss() {
+    const field = anchor;
+    const restoreFocus = document.activeElement === box;
+    dismissed = field;
+    hide();
+    if (restoreFocus && field?.isConnected) field.focus({ preventScroll: true });
+  }
 
+  function canFillCard(card, field, cvvFresh) {
+    switch (field) {
+      case "cc-number": return card.hasNumber;
+      case "cc-name": return !!card.cardholder;
+      case "cc-csc": return cvvFresh && card.hasCvv;
+      case "cc-exp": return card.hasExpMonth && card.hasExpYear;
+      case "cc-exp-month": return card.hasExpMonth;
+      case "cc-exp-year": return card.hasExpYear;
+      default: return false;
+    }
+  }
+  function canFillId(doc, elm, wantsFile, authFresh) {
+    const idFill = self.WardenIdFill;
+    if (wantsFile) return !!doc.scan && idFill.fileAccepts(elm, doc.scan.mime, doc.scan.extension);
+    const field = idFill.classify(elm);
+    if (field === "id-group") return doc.hasGroup;
+    const typeMatches = field === "id-number" || idFill.NUMBER_TOKENS_BY_TYPE[doc.docType]?.includes(field);
+    return !!typeMatches && doc.hasNumber && (!doc.sensitive || authFresh);
+  }
   async function show(elm) {
-    const m = fieldMode(elm);
-    if (!m) { hide(); return; }
-    mode = m; anchor = elm;
-    if (m === "iddoc") {
-      const state = await getIdDocs();
-      const wantsFile = !!(self.WardenIdFill && self.WardenIdFill.isIdFileField(elm));
-      // Don't interrupt with an empty offer. An upload field is a weak signal —
-      // most file inputs on the web are not asking for an ID — so it only opens
-      // when there is actually a scan to hand over.
-      if (wantsFile) {
-        if (!state.unlocked || !state.docs.some((d) => d.files > 0)) { hide(); return; }
-      } else if (!state.unlocked && !isStrongIdField(elm)) { hide(); return; }
-      else if (state.unlocked && !state.docs.length) { hide(); return; }
-      render(state); position();
-      return;
+    hide();
+    const nextMode = fieldMode(elm);
+    if (!nextMode) return;
+    const activeRequest = request;
+    anchor = elm;
+    const state = await (nextMode === "payment" ? getCards() : nextMode === "iddoc" ? getIdDocs() : getCreds());
+    if (request !== activeRequest || document.activeElement !== elm || !elm.isConnected) return;
+    if (!state.unlocked) { hide(); return; }
+
+    let entries;
+    if (nextMode === "login") {
+      entries = state.creds = state.creds.filter((cred) => elm.type === "password" ? !!cred.password : !!cred.username);
+    } else if (nextMode === "payment") {
+      const field = self.WardenCardFill.classify(elm);
+      entries = state.cards = state.cards.filter((card) => canFillCard(card, field, state.cvvFresh));
+    } else {
+      const wantsFile = self.WardenIdFill.isIdFileField(elm);
+      entries = state.docs = state.docs.filter((doc) => canFillId(doc, elm, wantsFile, state.authFresh));
     }
-    if (m === "payment") {
-      const state = await getCards();
-      // Only interrupt a checkout when we have something to offer, or when the
-      // field is unmistakably a card number and the warden just needs unlocking.
-      const isNumber = self.WardenCardFill && self.WardenCardFill.classify(elm) === "cc-number";
-      if (!state.cards.length && !isNumber) { hide(); return; }
-      render(state); position();
-      return;
-    }
-    const state = await getCreds();
-    // Don't pop up on unrelated text fields when locked or no matches — only for
-    // password fields (always) or when we actually have matches.
-    const isPw = (elm.type || "").toLowerCase() === "password";
-    if (!isPw && (!state.unlocked || !state.creds.length)) { hide(); return; }
-    if (state.unlocked && !state.creds.length && !isPw) { hide(); return; }
+    if (!entries.length) { hide(); return; }
+    mode = nextMode;
     render(state);
     position();
   }
 
-  // ── events ─────────────────────────────────────────────────────────────────
+  // Keep Tab navigation into the close button available without reopening the
+  // same offer when focus returns to its field.
   document.addEventListener("focusin", (e) => {
-    const t = e.target;
-    if (fieldMode(t)) { clearTimeout(hideTimer); show(t); }
+    clearTimeout(hideTimer);
+    if (box && e.composedPath().includes(box)) return;
+    if (e.target === dismissed) return;
+    dismissed = null;
+    show(e.target);
   }, true);
-  document.addEventListener("focusout", () => { hideTimer = setTimeout(hide, 150); }, true);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); }, true);
-  document.addEventListener("mousedown", (e) => { if (box && !box.contains(e.target) && e.target !== anchor) hide(); }, true);
+  document.addEventListener("focusout", (e) => {
+    if (e.target === dismissed) dismissed = null;
+    hideTimer = setTimeout(hide, 150);
+  }, true);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && anchor) dismiss(); }, true);
+  document.addEventListener("pointerdown", (e) => {
+    if (anchor && e.target !== anchor && (!box || !e.composedPath().includes(box))) hide();
+  }, true);
   window.addEventListener("scroll", () => { if (anchor && box && box.style.display !== "none") position(); }, true);
   window.addEventListener("resize", () => { if (anchor && box && box.style.display !== "none") position(); });
 })();

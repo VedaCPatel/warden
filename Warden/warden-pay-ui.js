@@ -70,9 +70,8 @@
     // Reordering a FILTERED list would be a lie: positions 0..n of a search
     // result aren't positions in the wallet. So drag is only live on the full
     // list, and the handle explains itself when it isn't.
-    var searching = !!host.query();
-    items.forEach(function (it) { list.appendChild(cardRow(it, host, searching)); });
-    if (!searching && items.length > 1) {
+    items.forEach(function (it) { list.appendChild(cardRow(it, host)); });
+    if (items.length > 1) {
       host.makeReorderable(list, function (orderedIds) { commitOrder(host, orderedIds); });
     }
   }
@@ -107,12 +106,12 @@
   }
 
   // Drag-to-reorder is the shell's shared engine (host.makeReorderable, defined
-  // in warden-ui.js) so Payments and Sensitive Info stay one behaviour, not two.
-  // Contract: each list child is a `.warden-site[data-id]` carrying a
-  // `.warden-drag` handle and a `.warden-rowbody` that collapses mid-drag.
+  // in warden-ui.js) so every list in Warden is one behaviour, not several.
+  // Contract: each list child is a `.warden-site[data-id]`, taken by the row
+  // itself; its `.warden-rowbody` (the open card) is never a handle.
 
   // ── one card ───────────────────────────────────────────────────────────────
-  function cardRow(it, host, searching) {
+  function cardRow(it, host) {
     var el = host.el;
     var s = PAY.summarize(it);
     var revealed = false, remaskTimer = null;
@@ -155,10 +154,7 @@
         host.refreshList(KIND);
       },
     });
-    var handle = host.dragHandle(s.title, searching, function () { host.toast('Clear the search to reorder cards'); });
-
     var head = el('div', { class: 'warden-row vpay-head' }, [
-      handle,
       el('span', { class: 'vpay-mark', html: PAY.brandMark(s.network) }),
       el('div', { class: 'warden-row-main' }, [
         el('div', { class: 'warden-row-title' }, [s.title]),
@@ -486,16 +482,14 @@
       '.vpay-mark{width:34px;height:22px;flex-shrink:0;display:flex;align-items:center;justify-content:center}',
       '.vpay-mark svg{width:34px;height:22px;display:block}',
       '.vpay-chip{font-size:10.5px;font-weight:500;letter-spacing:.2px;padding:3px 9px;border-radius:5px;flex-shrink:0;white-space:nowrap}',
-      '.vpay-chip.warn{background:transparent;border:1px solid rgba(141,118,154,.36);color:#8D769A}.vpay-chip.bad{background:transparent;border:1px solid rgba(214,138,124,.45);color:#E74C3C}',
+      '.vpay-chip.warn{background:transparent;border:1px solid rgba(224,184,116,.36);color:#8D769A}.vpay-chip.bad{background:transparent;border:1px solid rgba(214,138,124,.45);color:#E74C3C}',
       '.warden-icon.vpay-on{color:var(--ac);border-color:var(--ac)}',
       '.vpay-body{border-top:1px solid var(--bd)}',
-      // Drag-to-reorder styling lives with the shared engine in warden-ui.js
-      // (.warden-drag / .warden-reordering / .warden-rowbody).
       '.vpay-detail{display:flex;gap:16px;padding:14px;align-items:flex-start}',
       '.vpay-detail-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px}',
       // the card face
       '.vpay-face{width:236px;flex-shrink:0;aspect-ratio:1.586;border-radius:12px;padding:13px 14px;display:flex;flex-direction:column;color:#fff;',
-      '  background:linear-gradient(135deg,#3A3B40,#303135);box-shadow:0 6px 18px rgba(0,0,0,.45);position:relative;overflow:hidden}',
+      '  background:linear-gradient(135deg,#37373d,#303135);box-shadow:0 6px 18px rgba(0,0,0,.45);position:relative;overflow:hidden}',
       '.vpay-face::after{content:"";position:absolute;inset:0;background:radial-gradient(120% 90% at 110% -10%,rgba(255,255,255,.16),transparent 60%);pointer-events:none}',
       '.vpay-net-visa{background:linear-gradient(135deg,#2b3a8f,#141a52)}',
       '.vpay-net-mastercard{background:linear-gradient(135deg,#8c2f2a,#2a1414)}',
@@ -510,7 +504,7 @@
       '.vpay-face-star{color:#f4d795;line-height:0;display:inline-flex}.vpay-face-star svg{width:14px;height:14px;display:block}',
       '.vpay-face-chip{width:31px;height:23px;border-radius:5px;margin:10px 0 8px;position:relative;z-index:1;',
       '  background:linear-gradient(135deg,#e6c878,#b8922f);box-shadow:inset 0 0 0 1px rgba(0,0,0,.18)}',
-      '.vpay-face-num{font-family:ui-monospace,monospace;font-size:14.5px;letter-spacing:1.2px;font-weight:600;position:relative;z-index:1;',
+      '.vpay-face-num{font-family:var(--sans,inherit);font-variant-numeric:tabular-nums;font-size:14.5px;letter-spacing:1.2px;font-weight:500;position:relative;z-index:1;',
       '  text-shadow:0 1px 2px rgba(0,0,0,.4);word-break:break-all}',
       '.vpay-face-num.shown{color:#ffe9ef}',
       '.vpay-face-bot{display:flex;align-items:flex-end;justify-content:space-between;gap:8px;margin-top:auto;padding-top:8px;position:relative;z-index:1}',
@@ -518,7 +512,7 @@
       '.vpay-face-exp{font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;opacity:.92;flex-shrink:0}',
       // editor
       '.vpay-grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}',
-      '.vpay-sec{font-size:11px;font-weight:800;color:var(--txm);text-transform:uppercase;letter-spacing:.6px;margin:16px 0 8px;padding-top:12px;border-top:1px solid var(--bd)}',
+      '.vpay-sec{font-family:var(--display,inherit);font-size:11px;font-weight:800;color:var(--acp,#8D769A);text-transform:uppercase;letter-spacing:1.6px;margin:20px 0 12px;padding-top:16px;border-top:1px solid var(--bd)}',
       '.vpay-netbadge{display:flex;align-items:center;flex-shrink:0}.vpay-netbadge svg{width:34px;height:22px;display:block}',
       '.vpay-warn{color:#8D769A;font-size:11.5px;min-height:14px;margin:-4px 0 4px;text-align:left;line-height:1.5}',
       // ── responsive ──

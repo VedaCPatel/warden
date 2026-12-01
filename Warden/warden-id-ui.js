@@ -50,7 +50,10 @@
 
   // View state. Deliberately module-level (not per-render) so a live sync from
   // another device repaints the grid without throwing away the user's filter.
-  var _sort = 'added';
+  // null until picked: then a view opens on Custom Order once anything has
+  // been arranged by drag, and on Recently Added before that.
+  var _sort = null;
+  function sortMode(all) { return _sort || VID.defaultSort(all); }
   var _filter = 'all';
   var _retryTimer = null;
 
@@ -69,7 +72,7 @@
     var store = host.store();
     var q = host.query();
     var list = q ? store.search(q).filter(function (i) { return i.kind === KIND; }) : store.byKind(KIND);
-    return VID.sortDocs(VID.filterDocs(list, _filter), _sort);
+    return VID.sortDocs(VID.filterDocs(list, _filter), sortMode(store.byKind(KIND)));
   }
 
   // ── list / grid ───────────────────────────────────────────────────────────
@@ -103,7 +106,44 @@
     var grid = el('div', { class: 'vid-grid', role: 'list' });
     docs.forEach(function (it, i) { grid.appendChild(docCard(it, host, i)); });
     list.appendChild(grid);
+    if (docs.length > 1) makeDraggable(grid, host);
     scheduleRetry(host);
+  }
+
+  // Drag to rearrange: MAGI's drag (dragsort.js, A1Drag), the grid axis — the
+  // same engine as Everwell's cards and every other Warden list. A mouse takes a
+  // card anywhere that isn't its Edit button; a finger after a 300ms hold, so a
+  // swipe still scrolls. Off while searching: a ranked result list has no
+  // positions to keep. Within a filter chip it reorders that type's cards
+  // among themselves and leaves the rest where they were.
+  function makeDraggable(grid, host) {
+    if (!window.A1Drag) return;
+    window.A1Drag.sort(grid, {
+      row: '.vid-card', axis: 'grid', hold: 300,
+      canDrag: function () { return !host.query(); },
+      onDrop: function (from, to) {
+        var cards = Array.prototype.filter.call(grid.children, function (c) { return c.matches('.vid-card'); });
+        var moved = cards.slice(); moved.splice(to, 0, moved.splice(from, 1)[0]);
+        moved.forEach(function (c) { grid.appendChild(c); });   // the DOM shows the drop at once
+        commitOrder(host, moved.map(function (c) { return c.getAttribute('data-id'); }));
+      }
+    });
+  }
+  async function commitOrder(host, visibleIds) {
+    var store = host.store();
+    var all = store.byKind(KIND);
+    var plan = VID.reorderPlan(visibleIds, all, sortMode(all));
+    _sort = 'custom';
+    if (!plan.length) { host.refreshList(KIND); return; }
+    var byId = {}; all.forEach(function (i) { byId[i.id] = i; });
+    var writes = plan.map(function (p) {
+      var it = byId[p.id];
+      var b = VID.normalize(it); b.id = it.id; b.createdAt = it.createdAt; b.order = p.order;
+      return b;
+    });
+    try { await store.saveMany(writes); }
+    catch (e) { host.toast('Could not save the new order'); }
+    host.refreshList(KIND);
   }
 
   function render(panel, host) {
@@ -140,7 +180,7 @@
     var sel = el('select', { class: 'vid-sort', 'aria-label': 'Sort documents' });
     VID.SORTS.forEach(function (s) {
       var o = el('option', { value: s.id }, [s.label]);
-      if (s.id === _sort) o.selected = true;
+      if (s.id === sortMode(all)) o.selected = true;
       sel.appendChild(o);
     });
     sel.addEventListener('change', function () { _sort = sel.value; host.refreshList(KIND); });
@@ -249,6 +289,10 @@
   // id/createdAt always survive an edit.
   function save(host, item, patch) {
     var merged = Object.assign({}, item || {}, patch || {});
+    // A card's place is the drag's to set: an editor opened before a reorder
+    // must not write its stale position back.
+    var cur = item && item.id && host.store().byKind(KIND).filter(function (i) { return i.id === item.id; })[0];
+    if (cur && VID.hasOrder(cur)) merged.order = cur.order;
     var body = VID.normalize(merged);
     body.id = item && item.id;
     body.createdAt = (item && item.createdAt) || undefined;
@@ -1386,20 +1430,20 @@
     var css = [
       // ── the big primary CTA ──
       '.vid-add{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;background:transparent;',
-      '  border:1px solid var(--acl,rgba(141,118,154,.36));color:var(--acs,#8D769A);border-radius:var(--radius);',
-      '  padding:16px;font-size:14px;font-weight:500;letter-spacing:.4px;font-family:inherit;cursor:pointer;',
+      '  border:1px dashed var(--bdl);color:var(--txd);border-radius:var(--radius);',
+      '  padding:14px;font-size:13px;font-weight:600;letter-spacing:.3px;font-family:inherit;cursor:pointer;',
       '  margin-bottom:14px;transition:border-color .18s,background .18s,transform .12s}',
-      '.vid-add:hover{border-color:var(--ac);background:rgba(141,118,154,.05)}',
+      '.vid-add:hover{border-color:var(--ac);color:var(--acs,#8D769A)}',
       '.vid-add:active{transform:translateY(1px)}',
       '.vid-add:focus-visible{outline:2px solid var(--ac);outline-offset:2px}',
       '.vid-add svg{display:block;flex-shrink:0}',
       // ── filter chips + sort ──
       '.vid-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}',
       '.vid-chips{display:flex;gap:6px;flex-wrap:wrap;flex:1;min-width:0}',
-      '.vid-chip{background:transparent;border:1px solid var(--bd);color:var(--txd);font-size:11px;font-weight:500;',
-      '  letter-spacing:.6px;padding:0 11px;height:30px;border-radius:var(--radius-sm);cursor:pointer;font-family:inherit;',
+      '.vid-chip{background:transparent;border:1px solid var(--bdl);color:var(--txd);font-size:12px;font-weight:500;',
+      '  letter-spacing:.2px;padding:0 12px;height:32px;border-radius:var(--radius-sm);cursor:pointer;font-family:inherit;',
       '  white-space:nowrap;transition:border-color .18s,color .18s}',
-      '.vid-chip:hover{color:var(--tx);border-color:var(--txd)}',
+      '.vid-chip:hover{color:var(--tx);border-color:var(--ac)}',
       '.vid-chip.active{color:var(--acs,#8D769A);border-color:var(--ac)}',
       '.vid-chip:focus-visible{outline:2px solid var(--ac);outline-offset:2px}',
       '.vid-sort-wrap{display:flex;align-items:center;gap:7px;flex-shrink:0}',
@@ -1409,32 +1453,34 @@
       '.vid-sort:focus{border-color:var(--ac)}',
       '.vid-count{font-size:11px;color:var(--txm);flex-shrink:0;font-variant-numeric:tabular-nums}',
       // ── pending-upload banner ──
-      '.vid-banner{display:flex;align-items:center;gap:11px;background:var(--s1);border:1px solid rgba(141,118,154,.3);',
+      '.vid-banner{display:flex;align-items:center;gap:11px;background:var(--s1);border:1px solid var(--acd,#6E5C7A);',
       '  border-radius:var(--radius);padding:11px 13px;margin-bottom:12px}',
       '.vid-banner-icon{color:var(--ac);line-height:0;flex-shrink:0}',
       '.vid-banner-text{flex:1;min-width:0;font-size:12px;color:var(--txd);line-height:1.55}',
-      '.vid-banner-btn{background:transparent;border:1px solid var(--bd);color:var(--txd);border-radius:var(--radius-sm);',
+      '.vid-banner-btn{background:transparent;border:1px solid var(--bdl);color:var(--txd);border-radius:var(--radius-sm);',
       '  height:30px;padding:0 12px;font-size:11px;font-family:inherit;cursor:pointer;flex-shrink:0}',
       '.vid-banner-btn:hover{border-color:var(--ac);color:var(--acs,#8D769A)}',
       // ── the card grid ──
-      '.vid-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}',
+      '.vid-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}',
       '.vid-card{position:relative;background:var(--s1);border:1px solid var(--bd);border-radius:var(--radius);',
       '  overflow:hidden;cursor:pointer;display:flex;flex-direction:column;',
       '  transition:border-color .18s,transform .16s cubic-bezier(.2,.7,.3,1),box-shadow .18s}',
-      '.vid-card:hover{border-color:var(--acl,rgba(141,118,154,.36));transform:translateY(-2px);box-shadow:0 10px 26px rgba(0,0,0,.4)}',
+      '.vid-card:hover{border-color:var(--acl,#6E5C7A);transform:translateY(-2px);box-shadow:0 10px 26px rgba(0,0,0,.4)}',
+      // Cards are taken by the card itself (A1Drag): no grips, no text selection.
+      '.vid-card{cursor:grab;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}',
       '.vid-card:focus-visible{outline:2px solid var(--ac);outline-offset:2px}',
       '.vid-card.expired .vid-card-title{opacity:.72}',
       // Media band: the thumbnail is blurred until the document is opened.
-      '.vid-card-media{position:relative;height:104px;background:var(--s2);overflow:hidden;display:flex;align-items:center;justify-content:center}',
+      '.vid-card-media{position:relative;height:112px;background:var(--s2);overflow:hidden;display:flex;align-items:center;justify-content:center}',
       '.vid-thumb{width:100%;height:100%;object-fit:cover;filter:blur(9px) saturate(.85);transform:scale(1.15);display:block}',
-      '.vid-thumb-veil{position:absolute;inset:0;background:linear-gradient(180deg,rgba(26,26,29,.35),rgba(26,26,29,.72))}',
+      '.vid-thumb-veil{position:absolute;inset:0;background:rgba(26,26,29,.55)}',
       '.vid-thumb-glyph,.vid-card-glyph{position:relative;color:var(--ac);opacity:.9;line-height:0}',
       '.vid-thumb-glyph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}',
-      '.vid-card-media.empty{background:linear-gradient(135deg,var(--s2),var(--s1))}',
+      '.vid-card-media.empty{background:var(--s2)}',
       '.vid-card-media.empty .vid-card-glyph{opacity:.55}',
       '.vid-card-meta{padding:11px 13px 6px;flex:1;min-width:0}',
       '.vid-card-type{font-size:9.5px;font-weight:500;color:var(--txm);text-transform:uppercase;letter-spacing:1.4px}',
-      '.vid-card-title{font-size:14.5px;font-weight:500;color:var(--tx);margin-top:3px;line-height:1.3;',
+      '.vid-card-title{font-size:15px;font-weight:600;color:var(--tx);margin-top:3px;line-height:1.3;',
       '  overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}',
       '.vid-card-sub{font-size:12px;color:var(--txd);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
       '.vid-card-exp{margin-top:8px;display:flex;flex-direction:column;gap:1px}',
@@ -1447,16 +1493,16 @@
       '.vid-card-files.muted{color:var(--txm)}.vid-card-files-icon{line-height:0}',
       '.vid-card-pending{color:var(--ac);line-height:0}',
       '.vid-card-edit{position:absolute;top:8px;right:8px;width:30px;height:30px;border-radius:var(--radius-sm);',
-      '  background:rgba(26,26,29,.72);border:1px solid var(--bd);color:var(--txd);cursor:pointer;display:inline-flex;',
+      '  background:rgba(26,26,29,.72);border:1px solid var(--bdl);color:var(--txd);cursor:pointer;display:inline-flex;',
       '  align-items:center;justify-content:center;opacity:0;transition:opacity .18s,border-color .18s,color .18s}',
       '.vid-card:hover .vid-card-edit,.vid-card:focus-within .vid-card-edit{opacity:1}',
       '.vid-card-edit:hover{color:var(--acs,#8D769A);border-color:var(--ac)}',
       '.vid-card-edit:focus-visible{opacity:1;outline:2px solid var(--ac);outline-offset:1px}',
       // ── badges ──
-      '.vid-badge{font-size:10.5px;font-weight:500;letter-spacing:.2px;padding:3px 9px;border-radius:5px;',
+      '.vid-badge{font-size:10.5px;font-weight:500;letter-spacing:.2px;padding:4px 9px;border-radius:4px;',
       '  flex-shrink:0;white-space:nowrap;border:1px solid transparent}',
       '.vid-badge.ok{border-color:rgba(164,185,134,.42);color:#5DAF6D}',
-      '.vid-badge.warn{border-color:rgba(141,118,154,.42);color:#8D769A}',
+      '.vid-badge.warn{border-color:rgba(224,184,116,.42);color:#8D769A}',
       '.vid-badge.bad{border-color:rgba(214,138,124,.5);color:#E74C3C}',
       // ── type picker ──
       '.vid-modal-wide{width:620px}',
@@ -1470,7 +1516,7 @@
       '.vid-typetile-icon{color:var(--ac);line-height:0}',
       '.vid-typetile-label{line-height:1.3}',
       // ── editor: sections, upload zones, tiles, progress ──
-      '.vid-sec{font-size:11px;font-weight:500;color:var(--txm);text-transform:uppercase;letter-spacing:1.4px;',
+      '.vid-sec{font-family:var(--display,inherit);font-size:11px;font-weight:800;color:var(--acp,#8D769A);text-transform:uppercase;letter-spacing:1.6px;',
       '  margin:18px 0 10px;padding-top:12px;border-top:1px solid var(--bd)}',
       '.vid-uploads{display:grid;grid-template-columns:1fr 1fr;gap:10px}',
       '.vid-slot{display:flex;flex-direction:column;gap:6px;min-width:0}',
@@ -1479,12 +1525,12 @@
       '.vid-zone{border:1.5px dashed var(--bd);border-radius:var(--radius);padding:16px 12px;text-align:center;',
       '  cursor:pointer;color:var(--txm);display:flex;flex-direction:column;align-items:center;gap:8px;',
       '  transition:border-color .18s,color .18s,background .18s}',
-      '.vid-zone:hover,.vid-zone.over{border-color:var(--ac);color:var(--acs,#8D769A);background:rgba(141,118,154,.04)}',
+      '.vid-zone:hover,.vid-zone.over{border-color:var(--ac);color:var(--acs,#8D769A)}',
       '.vid-zone:focus-visible{outline:2px solid var(--ac);outline-offset:2px}',
       '.vid-zone-icon{line-height:0;color:inherit}',
       '.vid-zone-text{font-size:11.5px;line-height:1.4}',
       '.vid-zone-btns{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}',
-      '.vid-zone-btn{display:inline-flex;align-items:center;gap:6px;background:transparent;border:1px solid var(--bd);',
+      '.vid-zone-btn{display:inline-flex;align-items:center;gap:6px;background:transparent;border:1px solid var(--bdl);',
       '  color:var(--txd);border-radius:var(--radius-sm);height:30px;padding:0 10px;font-size:11px;font-family:inherit;cursor:pointer}',
       '.vid-zone-btn:hover{border-color:var(--ac);color:var(--acs,#8D769A)}',
       '.vid-zone-btn svg{width:13px;height:13px;display:block}',
@@ -1529,7 +1575,7 @@
       '  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
       '.vid-v-sub{font-size:11.5px;color:var(--txd);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
       '.vid-v-counter{font-size:11.5px;color:var(--txm);font-variant-numeric:tabular-nums;flex-shrink:0}',
-      '.vid-v-close{width:36px;height:36px;border-radius:var(--radius-sm);background:transparent;border:1px solid var(--bd);',
+      '.vid-v-close{width:36px;height:36px;border-radius:var(--radius-sm);background:transparent;border:1px solid var(--bdl);',
       '  color:var(--txd);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}',
       '.vid-v-close:hover{color:var(--tx);border-color:var(--txd)}',
       '.vid-v-close:focus-visible{outline:2px solid var(--ac);outline-offset:2px}',
@@ -1582,12 +1628,11 @@
       '.vid-pdf-name{font-size:14px;color:var(--tx);font-weight:500;word-break:break-word}',
       '.vid-pdf-btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:6px}',
       '.vid-pdf-btns .warden-btn{margin:0}',
-      '@keyframes vid-shimmer{0%{background-position:-320px 0}100%{background-position:320px 0}}',
+      '@keyframes vid-shimmer{from{opacity:.55}to{opacity:1}}',
       '.vid-skel{width:min(70%,420px);height:min(60%,300px);border-radius:var(--radius);',
-      '  background:linear-gradient(90deg,var(--s2) 25%,var(--s3) 50%,var(--s2) 75%);background-size:640px 100%;',
-      '  animation:vid-shimmer 1.2s linear infinite}',
+      '  background:var(--s2);animation:vid-shimmer .9s ease-in-out infinite alternate}',
       '.vid-v-nav{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:64px;border-radius:var(--radius);',
-      '  background:rgba(26,26,29,.72);border:1px solid var(--bd);color:var(--txd);cursor:pointer;display:inline-flex;',
+      '  background:rgba(26,26,29,.72);border:1px solid var(--bdl);color:var(--txd);cursor:pointer;display:inline-flex;',
       '  align-items:center;justify-content:center;transition:opacity .18s,color .18s,border-color .18s}',
       '.vid-v-nav.prev{left:10px}.vid-v-nav.next{right:10px}',
       '.vid-v-nav:hover:not(:disabled){color:var(--acs,#8D769A);border-color:var(--ac)}',
@@ -1595,9 +1640,9 @@
       '.vid-v-nav:focus-visible{outline:2px solid var(--ac);outline-offset:2px}',
       '.vid-v-zoom{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:4px;',
       '  background:rgba(26,26,29,.86);border:1px solid var(--bd);border-radius:var(--radius);padding:4px 6px}',
-      '.vid-v-zbtn{width:32px;height:32px;border-radius:var(--radius-sm);background:transparent;border:none;color:var(--txd);',
+      '.vid-v-zbtn{width:32px;height:32px;border-radius:var(--radius-sm);background:transparent;border:1px solid var(--bdl);color:var(--txd);',
       '  cursor:pointer;display:inline-flex;align-items:center;justify-content:center}',
-      '.vid-v-zbtn:hover:not(:disabled){color:var(--acs,#8D769A)}.vid-v-zbtn:disabled{opacity:.3;cursor:default}',
+      '.vid-v-zbtn:hover:not(:disabled){color:var(--acs,#8D769A);border-color:var(--ac)}.vid-v-zbtn:disabled{opacity:.3;cursor:default}',
       '.vid-v-zbtn:focus-visible{outline:2px solid var(--ac);outline-offset:1px}',
       '.vid-v-zlabel{font-size:11px;color:var(--txd);min-width:42px;text-align:center;font-variant-numeric:tabular-nums}',
       '.vid-v-side{width:308px;flex-shrink:0;display:flex;flex-direction:column;gap:10px;overflow-y:auto;',
@@ -1611,11 +1656,11 @@
       '.vid-v-line:first-of-type{border-top:none}',
       '.vid-v-lmain{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}',
       '.vid-v-lval{font-size:13px;color:var(--tx);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-      '.vid-v-lval.mono{font-family:ui-monospace,monospace;letter-spacing:.5px}',
+      '.vid-v-lval.mono{font-variant-numeric:tabular-nums;font-weight:500;letter-spacing:.5px}',
       '.vid-v-lval.long{white-space:pre-wrap;word-break:break-word;font-size:12.5px;color:var(--txd);line-height:1.6}',
       '.vid-v-tags{display:flex;gap:5px;flex-wrap:wrap;margin-top:9px}',
       '.vid-v-actions{display:flex;flex-direction:column;gap:6px}',
-      '.vid-v-act{display:flex;align-items:center;gap:9px;background:var(--s1);border:1px solid var(--bd);color:var(--tx);',
+      '.vid-v-act{display:flex;align-items:center;gap:9px;background:var(--s1);border:1px solid var(--bdl);color:var(--tx);',
       '  border-radius:var(--radius-sm);padding:11px 13px;font-size:12.5px;font-weight:500;font-family:inherit;cursor:pointer;',
       '  text-align:left;transition:border-color .18s,color .18s}',
       '.vid-v-act:hover{border-color:var(--ac);color:var(--acs,#8D769A)}',

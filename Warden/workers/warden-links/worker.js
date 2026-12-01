@@ -87,7 +87,8 @@ export default {
         return json({
           connections: f.connections ? decode(f.connections) : [],
           colmap: f.colmap ? decode(f.colmap) : null,
-          savedAt: f.savedAt ? decode(f.savedAt) : 0
+          savedAt: f.savedAt ? decode(f.savedAt) : 0,
+          tabOrder: f.tabOrder ? decode(f.tabOrder) : null
         });
       }
 
@@ -103,7 +104,8 @@ export default {
             savedAt: encode(Date.now())
           }
         };
-        const r = await fetch(docUrl, {
+        const updateUrl = docUrl + "?updateMask.fieldPaths=connections&updateMask.fieldPaths=colmap&updateMask.fieldPaths=savedAt";
+        const r = await fetch(updateUrl, {
           method: "PATCH",
           headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
           body: JSON.stringify(payload)

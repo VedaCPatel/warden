@@ -43,8 +43,6 @@
     loading: false,
     err: '',
     query: '',
-    aiMode: false,
-    aiAnswer: '',
     sel: {},             // key -> true, for bulk actions
     filter: { kind: '', since: '', minSize: 0, provider: '' },
     treeOpen: {},        // provider|folderId -> bool
@@ -69,7 +67,6 @@
     star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z"/></svg>',
     clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
     search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
-    spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4"/><path d="M12 17v4"/><path d="M3 12h4"/><path d="M17 12h4"/><path d="m5.6 5.6 2.8 2.8"/><path d="m15.6 15.6 2.8 2.8"/><path d="m18.4 5.6-2.8 2.8"/><path d="m8.4 15.6-2.8 2.8"/></svg>',
     list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg>',
     grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>',
     compact: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18"/><path d="M3 9h18"/><path d="M3 13h18"/><path d="M3 17h18"/><path d="M3 21h18"/></svg>',
@@ -99,7 +96,7 @@
     var s = document.createElement('style');
     s.id = STYLE_ID;
     s.textContent = [
-      '#warden-cloud-panel{padding:0 0 120px;}',
+      '#warden-cloud-panel{padding-bottom:120px;}',
       /* The context menu, modals, upload dock, selection bar, toast and drop
          overlay all mount to <body>, NOT inside the panel — scoping this rule to
          #warden-cloud-panel left their icons with no width/height at all, so they
@@ -109,14 +106,29 @@
       '.vcl-menu button svg,.vcl-ov .vcl-ib svg,.vcl-dock svg,.vcl-selbar svg,.vcl-ddp svg{max-width:1em;max-height:1em;}',
 
       /* toolbar */
-      '.vcl-bar{position:sticky;top:calc(var(--vhbar-h,0px) + var(--vtabs-h,0px));z-index:24;background:var(--bg);border-bottom:1px solid var(--bd);padding:10px 0 9px;display:flex;flex-direction:column;gap:9px;}',
+      '.vcl-bar{position:sticky;top:calc(var(--vhbar-h,0px) + var(--vtabs-h,0px));z-index:24;background:var(--bg);border-bottom:1px solid var(--bd);padding:12px 0 12px;display:flex;flex-direction:column;gap:10px;}',
       '.vcl-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap;}',
+      '.vcl-nav{flex-wrap:nowrap;gap:10px;}',
+      '.vcl-strip{flex:1 1 auto;min-width:0;gap:2px;}',
+      '.vcl-vsep{flex:0 0 auto;width:1px;height:18px;background:var(--bdl);margin:0 6px;}',
+      '.vcl-tools{flex-wrap:nowrap;gap:10px;}',
+      '.vcl-ctl{flex:0 0 auto;gap:8px;flex-wrap:nowrap;}',
+      /* toolbar buttons: Setup, the folder actions */
+      '.vcl-tool{display:inline-flex;align-items:center;justify-content:center;gap:7px;flex:0 0 auto;height:36px;padding:0 13px;border:1px solid var(--bdl);border-radius:var(--radius-sm);background:transparent;color:var(--tx);font:700 10px/1 var(--sans);letter-spacing:1px;text-transform:uppercase;cursor:pointer;white-space:nowrap;text-decoration:none;transition:border-color .18s,color .18s;}',
+      '.vcl-tool:hover{border-color:var(--ac);color:var(--acs);}',
+      '.vcl-tool.icon{width:36px;padding:0;color:var(--txd);}',
+      '.vcl-tool.primary{background:var(--ac);border-color:var(--ac);color:var(--bg);}',
+      '.vcl-tool.primary:hover{color:var(--bg);}',
+      '.vcl-tool svg{font-size:14px;}',
+      '.vcl-setup{color:var(--txd);}',
       '.vcl-row.scrollx{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;}',
       '.vcl-row.scrollx::-webkit-scrollbar{display:none;}',
 
-      '.vcl-chip{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;padding:7px 12px;border:1px solid var(--bd);border-radius:var(--radius-sm);background:transparent;color:var(--txd);font:500 12px/1 var(--sans);cursor:pointer;transition:border-color .18s,color .18s,background .18s;white-space:nowrap;}',
-      '.vcl-chip:hover{border-color:var(--bdl);color:var(--tx);}',
-      '.vcl-chip.on{border-color:var(--ac);color:var(--ac);}',
+      '.vcl-chip{display:inline-flex;align-items:center;gap:7px;flex:0 0 auto;height:34px;padding:0 12px;border:1px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--txd);font:500 12.5px/1 var(--sans);cursor:pointer;transition:border-color .18s,color .18s,background .18s;white-space:nowrap;}',
+      // The where-strip is one run of text chips, not a row of boxes (Tony): only
+      // the current one is outlined; the rest get a soft fill under the pointer.
+      '.vcl-chip:hover{background:var(--s1);color:var(--tx);}',
+      '.vcl-chip.on{border-color:var(--ac);color:var(--acs);background:transparent;}',
       '.vcl-chip .dot{width:6px;height:6px;border-radius:50%;background:var(--txm);flex:0 0 auto;}',
       '.vcl-chip .dot.live{background:var(--grn);}',
       // Authorised on this device but the session lapsed. Amber, not grey: the
@@ -126,20 +138,23 @@
       '.vcl-chip svg{font-size:13px;}',
       '.vcl-chip[disabled]{opacity:.42;cursor:not-allowed;}',
 
-      '.vcl-seg{display:inline-flex;border:1px solid var(--bd);border-radius:var(--radius-sm);overflow:hidden;flex:0 0 auto;}',
-      '.vcl-seg button{appearance:none;background:transparent;border:0;border-right:1px solid var(--bd);color:var(--txd);padding:7px 9px;font-size:13px;cursor:pointer;display:flex;align-items:center;transition:color .18s,background .18s;}',
-      '.vcl-seg button:last-child{border-right:0;}',
-      '.vcl-seg button.on{color:var(--ac);background:var(--s1);}',
-      '.vcl-seg button:hover{color:var(--tx);}',
+      '.vcl-seg{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--bdl);border-radius:var(--radius-sm);flex:0 0 auto;height:36px;}',
+      '.vcl-seg button{appearance:none;background:transparent;border:0;border-radius:4px;color:var(--txd);width:30px;font-size:14px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:color .18s,background .18s;}',
+      '.vcl-seg button.on{color:var(--bg);background:var(--ac);}',
+      '.vcl-seg button:not(.on):hover{color:var(--tx);background:var(--s2);}',
+      '.vcl-sortgrp{display:inline-flex;flex:0 0 auto;}',
+      '.vcl-sortgrp .vcl-dd{border-top-right-radius:0;border-bottom-right-radius:0;}',
+      '.vcl-sortdir{appearance:none;height:36px;width:34px;border:1px solid var(--bdl);border-left:0;border-radius:0 var(--radius-sm) var(--radius-sm) 0;background:transparent;color:var(--txd);font:500 13px/1 var(--sans);cursor:pointer;transition:color .18s,background .18s;}',
+      '.vcl-sortdir:hover{color:var(--acs);background:var(--s1);}',
 
       /* themed dropdown (replaces <select>) */
       '.vcl-ddw{flex:0 0 auto;display:inline-flex;}',
-      '.vcl-dd{display:inline-flex;align-items:center;gap:7px;appearance:none;background:transparent;border:1px solid var(--bd);border-radius:var(--radius-sm);color:var(--txd);font:500 12px/1 var(--sans);padding:8px 10px;cursor:pointer;white-space:nowrap;transition:border-color .18s,color .18s;}',
-      '.vcl-dd:hover{border-color:var(--bdl);color:var(--tx);}',
+      '.vcl-dd{display:inline-flex;align-items:center;gap:7px;appearance:none;background:transparent;border:1px solid var(--bdl);border-radius:var(--radius-sm);color:var(--txd);font:500 12.5px/1 var(--sans);height:36px;padding:0 11px;cursor:pointer;white-space:nowrap;transition:border-color .18s,color .18s;}',
+      '.vcl-dd:hover{border-color:var(--ac);color:var(--tx);}',
       '.vcl-dd.open{border-color:var(--ac);color:var(--ac);}',
       '.vcl-dd svg{font-size:13px;opacity:.75;transition:transform .18s;}',
       '.vcl-dd.open svg{transform:rotate(180deg);opacity:1;}',
-      '.vcl-dd.sm{font-size:11.5px;padding:7px 9px;background:var(--s1);}',
+      '.vcl-dd.sm{font-size:12px;height:32px;padding:0 10px;background:var(--s1);border-color:var(--bd);}',
       '.vcl-dd .lb{pointer-events:none;}',
       '.vcl-ddp{position:fixed;z-index:85;padding:5px;border:1px solid var(--bdl);border-radius:var(--radius);background:var(--s2);box-shadow:0 14px 38px var(--shadow);max-height:min(58vh,340px);overflow:auto;animation:vclddin .13s ease;}',
       '@keyframes vclddin{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}',
@@ -150,52 +165,51 @@
       '.vcl-ddp button svg{font-size:13px;flex:0 0 auto;}',
       '@media(prefers-reduced-motion:reduce){.vcl-ddp{animation:none;}.vcl-dd svg{transition:none;}}',
 
-      '.vcl-search{flex:1 1 190px;min-width:150px;display:flex;align-items:center;gap:7px;border:1px solid var(--bd);border-radius:var(--radius-sm);padding:0 10px;background:var(--s1);transition:border-color .18s;}',
-      '.vcl-search:focus-within{border-color:var(--ac);}',
+      '.vcl-search{flex:1 1 220px;min-width:0;height:36px;display:flex;align-items:center;gap:9px;border:1px solid var(--bdl);border-radius:var(--radius);padding:0 4px 0 12px;background:var(--field,#232428);transition:border-color .18s,box-shadow .18s;}',
+      '.vcl-search:hover{border-color:#57575f;}',
+      '.vcl-search:focus-within{border-color:var(--ac);box-shadow:0 0 0 3px rgba(141,118,154,.16);}',
+      '.vcl-search>span:first-child{display:flex;}',
       '.vcl-search svg{font-size:14px;color:var(--txm);flex:0 0 auto;}',
-      '.vcl-search input{flex:1;appearance:none;background:transparent;border:0;outline:0;color:var(--tx);font:400 13px/1 var(--sans);padding:9px 0;min-width:0;}',
+      '.vcl-search input{flex:1;appearance:none;background:transparent;border:0;outline:0;color:var(--tx);font:400 13.5px/1 var(--sans);padding:0;height:100%;min-width:0;}',
       '.vcl-search input::placeholder{color:var(--txm);}',
       /* Chrome/Edge paint their own clear button on search fields — a blue ✕ that
          ignores the theme entirely. Suppressed here and replaced by .vcl-clear. */
       '.vcl-search input::-webkit-search-cancel-button,.vcl-search input::-webkit-search-decoration{-webkit-appearance:none;appearance:none;display:none;}',
-      '.vcl-clear{flex:0 0 auto;appearance:none;border:0;background:transparent;color:var(--txm);cursor:pointer;font-size:13px;display:flex;padding:3px;border-radius:4px;transition:color .16s,background .16s;}',
-      '.vcl-clear:hover{color:var(--ac);background:var(--s3);}',
-      '.vcl-ai{flex:0 0 auto;border:0;background:transparent;color:var(--txm);cursor:pointer;font-size:14px;display:flex;padding:2px;transition:color .18s;}',
-      '.vcl-ai.on{color:var(--ac);}',
-      '.vcl-ai:hover{color:var(--tx);}',
+      '.vcl-clear{flex:0 0 auto;appearance:none;border:1px solid var(--bdl);background:transparent;color:var(--txm);cursor:pointer;font-size:12px;display:flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border-radius:4px;transition:color .16s,border-color .16s;}',
+      '.vcl-clear:hover{color:var(--ac);border-color:var(--ac);}',
 
       /* breadcrumb */
-      '.vcl-crumbs{display:flex;align-items:center;gap:3px;flex-wrap:wrap;font:500 12px/1 var(--sans);color:var(--txm);}',
-      '.vcl-crumbs button{appearance:none;background:transparent;border:0;color:var(--txd);cursor:pointer;font:inherit;padding:4px 5px;border-radius:4px;transition:color .18s,background .18s;}',
-      '.vcl-crumbs button:hover{color:var(--ac);background:var(--s1);}',
+      '.vcl-crumbs{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font:500 12.5px/1 var(--sans);color:var(--txm);}',
+      '.vcl-crumbs button{appearance:none;background:transparent;border:1px solid var(--bd);color:var(--txd);cursor:pointer;font:inherit;padding:5px 8px;border-radius:4px;transition:color .18s,border-color .18s;}',
+      '.vcl-crumbs button:hover{color:var(--ac);border-color:var(--ac);}',
       '.vcl-crumbs button:last-child{color:var(--tx);}',
       '.vcl-crumbs .sep{opacity:.5;font-size:11px;display:flex;}',
       '.vcl-crumbs .sep svg{font-size:11px;}',
 
       /* storage cards */
-      '.vcl-stores{display:grid;grid-template-columns:repeat(auto-fit,minmax(238px,1fr));gap:10px;margin:12px 0 4px;}',
-      '.vcl-store{border:1px solid var(--bd);border-radius:var(--radius);background:var(--s1);padding:13px 15px;}',
-      '.vcl-store-h{display:flex;align-items:center;gap:8px;margin-bottom:10px;}',
-      '.vcl-store-h .nm{font:600 13px/1 var(--display);color:var(--tx);letter-spacing:.2px;flex:1;}',
-      '.vcl-store-h .ic{font-size:15px;}',
-      '.vcl-store .pct{font:600 11px/1 var(--sans);color:var(--txd);}',
-      '.vcl-track{height:6px;border-radius:4px;background:var(--s3);overflow:hidden;}',
-      '.vcl-fill{height:100%;border-radius:4px;transition:width .45s cubic-bezier(.2,.8,.3,1);}',
-      '.vcl-store .sub{margin-top:8px;font:400 11px/1.5 var(--sans);color:var(--txm);}',
-      '.vcl-break{display:flex;gap:4px;margin-top:9px;}',
+      '.vcl-stores{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin:14px 0 2px;}',
+      '.vcl-store{border:1px solid var(--bd);border-radius:var(--radius);background:var(--s1);padding:11px 14px 12px;}',
+      '.vcl-store-h{display:flex;align-items:center;gap:9px;margin-bottom:9px;min-width:0;}',
+      '.vcl-store-h .nm{font:600 13px/1 var(--display);color:var(--tx);letter-spacing:.2px;flex:0 0 auto;}',
+      '.vcl-store-h .ic{font-size:15px;display:flex;}',
+      '.vcl-store .sub{flex:1;min-width:0;text-align:right;font:500 11.5px/1 var(--sans);color:var(--txm);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
+      '.vcl-store .pct{font:500 11.5px/1 var(--sans);color:var(--txd);flex:0 0 auto;min-width:30px;text-align:right;}',
+      '.vcl-track{height:4px;border-radius:3px;background:var(--s3);overflow:hidden;}',
+      '.vcl-fill{height:100%;border-radius:3px;transition:width .45s cubic-bezier(.2,.8,.3,1);}',
+      '.vcl-break{display:flex;gap:3px;margin-top:8px;}',
       '.vcl-break i{height:4px;border-radius:2px;flex:0 0 auto;min-width:2px;}',
       '.vcl-break-key{display:flex;flex-wrap:wrap;gap:8px;margin-top:7px;font:400 10px/1 var(--sans);color:var(--txm);}',
       '.vcl-break-key span{display:inline-flex;align-items:center;gap:4px;}',
       '.vcl-break-key i{width:6px;height:6px;border-radius:2px;}',
 
       /* body split */
-      '.vcl-body{display:grid;grid-template-columns:1fr;gap:14px;margin-top:12px;align-items:start;}',
-      '@media(min-width:1080px){.vcl-body.has-tree{grid-template-columns:236px 1fr;}}',
-      '.vcl-tree{display:none;border:1px solid var(--bd);border-radius:var(--radius);background:var(--s1);padding:8px;max-height:min(66vh,620px);overflow:auto;position:sticky;top:calc(var(--vhbar-h,0px) + var(--vtabs-h,0px) + 118px);}',
+      '.vcl-body{display:grid;grid-template-columns:1fr;gap:16px;margin-top:14px;align-items:start;}',
+      '@media(min-width:1080px){.vcl-body.has-tree{grid-template-columns:220px 1fr;}}',
+      '.vcl-tree{display:none;border-right:1px solid var(--bd);padding:2px 10px 2px 0;max-height:min(66vh,620px);overflow:auto;position:sticky;top:calc(var(--vhbar-h,0px) + var(--vtabs-h,0px) + 118px);}',
       '@media(min-width:1080px){.vcl-body.has-tree .vcl-tree{display:block;}}',
-      '.vcl-tnode{display:flex;align-items:center;gap:6px;padding:6px 7px;border-radius:5px;cursor:pointer;color:var(--txd);font:500 12px/1.2 var(--sans);transition:background .16s,color .16s;}',
-      '.vcl-tnode:hover{background:var(--s2);color:var(--tx);}',
-      '.vcl-tnode.on{color:var(--ac);background:var(--s2);}',
+      '.vcl-tnode{display:flex;align-items:center;gap:6px;padding:8px 8px;border-radius:var(--radius-sm);cursor:pointer;color:var(--txd);font:500 12px/1.2 var(--sans);transition:background .16s,color .16s;}',
+      '.vcl-tnode:hover{background:var(--s1);color:var(--tx);}',
+      '.vcl-tnode.on{color:var(--acs);background:var(--s1);}',
       '.vcl-tnode .tw{width:14px;flex:0 0 auto;display:flex;font-size:11px;color:var(--txm);transition:transform .18s;}',
       '.vcl-tnode .tw.open{transform:rotate(90deg);}',
       '.vcl-tnode .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
@@ -205,26 +219,27 @@
       /* file surface */
       '.vcl-files{min-width:0;}',
       '.vcl-list{border:1px solid var(--bd);border-radius:var(--radius);overflow:hidden;background:var(--s1);}',
-      '.vcl-item{display:flex;align-items:center;gap:11px;padding:11px 13px;border-bottom:1px solid var(--bd);cursor:pointer;transition:background .16s;position:relative;}',
+      '.vcl-item{display:flex;align-items:center;gap:13px;padding:11px 14px;min-height:58px;border-bottom:1px solid var(--bd);cursor:pointer;transition:background .16s;position:relative;}',
       '.vcl-item:last-child{border-bottom:0;}',
       '.vcl-item:hover{background:var(--s2);}',
       '.vcl-item.sel{background:var(--s2);box-shadow:inset 2px 0 0 var(--ac);}',
       '.vcl-item.dragover{box-shadow:inset 0 0 0 1px var(--ac);}',
-      '.vcl-ic{width:32px;height:32px;flex:0 0 auto;border-radius:6px;background:var(--s3);display:flex;align-items:center;justify-content:center;font-size:15px;color:var(--txd);overflow:hidden;}',
+      '.vcl-ic{width:34px;height:34px;flex:0 0 auto;border-radius:8px;background:var(--s2);display:flex;align-items:center;justify-content:center;font-size:15px;color:var(--txd);overflow:hidden;}',
       '.vcl-ic img{width:100%;height:100%;object-fit:cover;}',
       '.vcl-ic.folder{color:var(--ac);}',
       '.vcl-meta{flex:1;min-width:0;}',
-      '.vcl-nm{font:500 13px/1.3 var(--sans);color:var(--tx);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
-      '.vcl-sub{font:400 11px/1.3 var(--sans);color:var(--txm);margin-top:2px;display:flex;gap:7px;flex-wrap:wrap;}',
-      '.vcl-sub .why{color:var(--ac);font-style:italic;}',
-      '.vcl-act{display:flex;align-items:center;gap:2px;flex:0 0 auto;}',
-      '.vcl-ib{appearance:none;background:transparent;border:0;color:var(--txm);cursor:pointer;padding:6px;border-radius:5px;font-size:14px;display:flex;transition:color .16s,background .16s;}',
-      '.vcl-ib:hover{color:var(--ac);background:var(--s3);}',
+      '.vcl-nm{font:500 13.5px/1.3 var(--sans);color:var(--tx);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+      '.vcl-sub{font:400 11.5px/1.3 var(--sans);color:var(--txm);margin-top:3px;display:flex;gap:0;flex-wrap:wrap;}',
+      // Meta parts separated by a middle dot instead of bare gaps.
+      '.vcl-sub>span+span::before{content:"·";margin:0 6px;color:var(--bdl);}',
+      '.vcl-act{display:flex;align-items:center;gap:6px;flex:0 0 auto;}',
+      '.vcl-ib{appearance:none;background:transparent;border:1px solid var(--bdl);color:var(--txm);cursor:pointer;padding:0;width:30px;height:30px;border-radius:var(--radius-sm);font-size:14px;display:flex;align-items:center;justify-content:center;transition:color .16s,border-color .16s;}',
+      '.vcl-ib:hover{color:var(--ac);border-color:var(--ac);}',
       '.vcl-ib.on{color:var(--ac);}',
       '.vcl-ib.on svg{fill:var(--ac);}',
 
       /* grid */
-      '.vcl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;}',
+      '.vcl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;}',
       '@media(max-width:520px){.vcl-grid{grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:8px;}}',
       '.vcl-card{border:1px solid var(--bd);border-radius:var(--radius);background:var(--s1);overflow:hidden;cursor:pointer;transition:border-color .18s,transform .12s;position:relative;}',
       '.vcl-card:hover{border-color:var(--bdl);}',
@@ -234,7 +249,7 @@
       '.vcl-thumb{aspect-ratio:4/3;background:var(--s2);display:flex;align-items:center;justify-content:center;font-size:24px;color:var(--txm);overflow:hidden;}',
       '.vcl-thumb img{width:100%;height:100%;object-fit:cover;}',
       '.vcl-thumb.folder{color:var(--ac);}',
-      '.vcl-cbody{padding:8px 10px 10px;}',
+      '.vcl-cbody{padding:10px 12px 12px;}',
       '.vcl-cbody .vcl-nm{font-size:12px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}',
       '.vcl-cfav{position:absolute;top:6px;right:6px;font-size:13px;color:var(--ac);filter:drop-shadow(0 1px 2px rgba(0,0,0,.5));}',
       '.vcl-cfav svg{fill:var(--ac);}',
@@ -247,16 +262,16 @@
       '.vcl-comp .vcl-size{font:400 11px/1 var(--sans);color:var(--txm);flex:0 0 auto;}',
 
       /* states */
-      '.vcl-empty{padding:44px 20px;text-align:center;color:var(--txm);font:400 13px/1.6 var(--sans);}',
-      '.vcl-empty .big{font:600 15px/1.4 var(--display);color:var(--txd);margin-bottom:6px;}',
-      '.vcl-err{border:1px solid rgba(214,138,124,.34);background:rgba(214,138,124,.07);color:var(--err);border-radius:var(--radius);padding:11px 14px;font:400 12px/1.5 var(--sans);margin:10px 0;}',
-      '.vcl-skel{height:56px;border-bottom:1px solid var(--bd);background:linear-gradient(90deg,var(--s1) 25%,var(--s2) 50%,var(--s1) 75%);background-size:200% 100%;animation:vclsk 1.15s infinite;}',
-      '@keyframes vclsk{0%{background-position:200% 0}100%{background-position:-200% 0}}',
+      '.vcl-empty{padding:56px 20px;text-align:center;color:var(--txm);font:400 13px/1.65 var(--sans);max-width:520px;margin:0 auto;}',
+      '.vcl-empty .big{font:700 16px/1.4 var(--display);color:var(--tx);margin-bottom:8px;letter-spacing:-.1px;}',
+      '.vcl-err{border:1px solid var(--err);background:var(--s1);color:var(--err);border-radius:var(--radius);padding:11px 14px;font:400 12px/1.5 var(--sans);margin:10px 0;}',
+      '.vcl-skel{height:56px;border-bottom:1px solid var(--bd);background:var(--s1);animation:vclsk .9s ease-in-out infinite alternate;}',
+      '@keyframes vclsk{from{opacity:.55}to{opacity:1}}',
       '@media(prefers-reduced-motion:reduce){.vcl-skel{animation:none;}.vcl-fill{transition:none;}}',
 
       /* section heads */
-      '.vcl-sh{display:flex;align-items:center;gap:8px;margin:16px 0 9px;}',
-      '.vcl-sh .t{font:600 12px/1 var(--display);color:var(--txd);letter-spacing:1.1px;text-transform:uppercase;}',
+      '.vcl-sh{display:flex;align-items:center;gap:10px;margin:18px 0 10px;}',
+      '.vcl-sh .t{font:800 11px/1 var(--display);color:var(--acp,#8D769A);letter-spacing:1.6px;text-transform:uppercase;}',
       '.vcl-sh .ln{flex:1;height:1px;background:var(--bd);}',
       '.vcl-sh .ct{font:500 11px/1 var(--sans);color:var(--txm);}',
 
@@ -295,40 +310,66 @@
       '.vcl-menu .div{height:1px;background:var(--bd);margin:4px 2px;}',
 
       /* modals — Warden never uses browser dialogs */
-      '.vcl-ov{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.62);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px;}',
-      '.vcl-box{width:100%;max-width:432px;max-height:88vh;overflow:auto;border:1px solid var(--bdl);border-radius:14px;background:var(--s1);box-shadow:0 24px 60px var(--shadow);}',
+      '.vcl-ov{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.62);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);display:flex;align-items:center;justify-content:center;padding:16px;}',
+      '@keyframes vclboxin{from{opacity:0;transform:translateY(8px) scale(.99)}to{opacity:1;transform:none}}',
+      '@keyframes vclsheet{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}',
+      '.vcl-box{width:100%;max-width:460px;max-height:calc(100dvh - 32px);display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--bdl);border-radius:var(--radius);background:var(--s1);box-shadow:0 24px 60px var(--shadow);animation:vclboxin .18s cubic-bezier(.2,.7,.3,1);}',
       '.vcl-box.wide{max-width:760px;}',
-      '.vcl-box-h{display:flex;align-items:center;gap:9px;padding:15px 18px;border-bottom:1px solid var(--bd);}',
-      '.vcl-box-h .t{flex:1;font:700 15px/1.2 var(--display);color:var(--tx);letter-spacing:.2px;}',
-      '.vcl-box-b{padding:16px 18px;}',
-      '.vcl-box-f{display:flex;gap:8px;justify-content:flex-end;padding:13px 18px;border-top:1px solid var(--bd);flex-wrap:wrap;}',
+      '.vcl-box-h{display:flex;align-items:center;gap:9px;padding:18px 22px 16px;border-bottom:1px solid var(--bd);flex:0 0 auto;}',
+      '.vcl-box-h .t{flex:1;font:700 18px/1.2 var(--display);color:var(--acp,#8D769A);letter-spacing:-.2px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+      '.vcl-box-b{padding:18px 22px;overflow:auto;flex:1 1 auto;overscroll-behavior:contain;}',
+      '.vcl-box-f{display:flex;gap:8px;justify-content:flex-end;padding:14px 22px;border-top:1px solid var(--bd);flex-wrap:wrap;flex:0 0 auto;}',
+      '@media(prefers-reduced-motion:reduce){.vcl-box{animation:none;}}',
       '.vcl-fld{margin-bottom:13px;}',
-      '.vcl-fld label{display:block;font:600 10.5px/1 var(--sans);color:var(--txm);text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;}',
-      '.vcl-fld input,.vcl-fld select{width:100%;appearance:none;background:var(--s2);border:1px solid var(--bd);border-radius:var(--radius-sm);color:var(--tx);font:400 13px/1.3 var(--sans);padding:10px 11px;outline:0;transition:border-color .18s;}',
-      '.vcl-fld input:focus,.vcl-fld select:focus{border-color:var(--ac);}',
+      '.vcl-fld label{display:block;font:700 9px/1 var(--sans);color:var(--txm);text-transform:uppercase;letter-spacing:1.4px;margin-bottom:7px;}',
+      '.vcl-fld input,.vcl-fld select{width:100%;appearance:none;background:var(--field,#232428);border:1px solid var(--bdl);border-radius:var(--radius-sm);color:var(--tx);font:500 13.5px/1.3 var(--sans);height:42px;padding:0 12px;outline:0;transition:border-color .18s,box-shadow .18s;}',
+      '.vcl-fld input:focus,.vcl-fld select:focus{border-color:var(--ac);box-shadow:0 0 0 3px rgba(141,118,154,.16);}',
       '.vcl-fld .hint{font:400 11px/1.5 var(--sans);color:var(--txm);margin-top:6px;}',
       '.vcl-fld .hint a{color:var(--ac);}',
-      '.vcl-btn{appearance:none;border:1px solid var(--bd);background:transparent;color:var(--txd);font:600 12.5px/1 var(--sans);padding:10px 15px;border-radius:var(--radius-sm);cursor:pointer;transition:border-color .18s,color .18s,background .18s;}',
-      '.vcl-btn:hover{border-color:var(--bdl);color:var(--tx);}',
-      '.vcl-btn.gold{border-color:var(--acl);color:var(--ac);}',
+      '.vcl-btn{appearance:none;border:1px solid var(--bdl);background:transparent;color:var(--tx);font:700 10px/1 var(--sans);letter-spacing:1px;text-transform:uppercase;height:38px;padding:0 16px;border-radius:var(--radius-sm);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;transition:border-color .18s,color .18s,background .18s;}',
+      '.vcl-btn:hover{border-color:var(--ac);}',
+      // .gold is the historic name of the PRIMARY button: solid purple.
+      '.vcl-btn.gold{background:var(--ac);border-color:var(--ac);color:var(--bg);}',
       '.vcl-btn.gold:hover{border-color:var(--ac);}',
-      '.vcl-btn.danger{color:var(--err);border-color:rgba(214,138,124,.32);}',
+      '.vcl-btn.danger{color:var(--err);}',
+      '.vcl-btn.danger:hover{border-color:var(--err);}',
       '.vcl-btn[disabled]{opacity:.45;cursor:not-allowed;}',
-      '.vcl-btn.sm{padding:8px 13px;font-size:12px;}',
+      '.vcl-btn.sm{height:32px;padding:0 13px;}',
 
       /* setup modal — fields first, instructions folded away */
-      '.vcl-set-h{display:flex;align-items:center;gap:8px;margin:0 0 12px;padding-top:4px;}',
-      '.vcl-set-h + .vcl-set-h{margin-top:22px;}',
-      '.vcl-set-h .ic{font-size:15px;display:flex;}',
-      '.vcl-set-h .nm{flex:1;font:700 13.5px/1 var(--display);color:var(--tx);letter-spacing:.2px;}',
-      '.vcl-set-h .st{display:inline-flex;align-items:center;gap:5px;font:500 11px/1 var(--sans);color:var(--txm);}',
-      '.vcl-set-h .st i{width:6px;height:6px;border-radius:50%;background:var(--txm);}',
-      '.vcl-set-h .st.on{color:var(--grn);}.vcl-set-h .st.on i{background:var(--grn);}',
-      '.vcl-set-act{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:2px 0 4px;}',
-      '.vcl-link{appearance:none;background:transparent;border:0;color:var(--txm);font:500 11.5px/1 var(--sans);cursor:pointer;padding:6px 2px;text-decoration:underline;text-underline-offset:3px;transition:color .16s;}',
-      '.vcl-link:hover{color:var(--ac);}',
-      '.vcl-help{margin:4px 0 18px;padding:11px 13px;border:1px solid var(--bd);border-radius:var(--radius-sm);background:var(--s2);font:400 11.5px/1.65 var(--sans);color:var(--txm);}',
-      '.vcl-help code{font:500 11px/1.4 var(--mono,"IBM Plex Mono",monospace);color:var(--txd);background:var(--s3);padding:1px 5px;border-radius:3px;word-break:break-all;}',
+      /* setup: one row per cloud in a single list; settings fold under the gear */
+      '.vcl-set-list{border:1px solid var(--bd);border-radius:var(--radius);overflow:hidden;}',
+      '.vcl-set-row{padding:14px 14px;}',
+      '.vcl-set-row+.vcl-set-row{border-top:1px solid var(--bd);}',
+      '.vcl-set-h{display:flex;align-items:center;gap:12px;}',
+      '.vcl-set-h .ic{width:36px;height:36px;flex:0 0 auto;border-radius:8px;background:var(--s2);display:flex;align-items:center;justify-content:center;font-size:17px;}',
+      '.vcl-set-h .who{flex:1;min-width:0;}',
+      '.vcl-set-h .nm{font:700 14px/1.2 var(--display);color:var(--tx);letter-spacing:-.1px;}',
+      '.vcl-set-h .st{display:flex;align-items:center;gap:6px;margin-top:4px;font:500 12px/1.2 var(--sans);color:var(--txm);min-width:0;}',
+      '.vcl-set-h .st span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+      '.vcl-set-h .st i{width:6px;height:6px;border-radius:50%;background:var(--txm);flex:0 0 auto;}',
+      '.vcl-set-h .st.on i{background:var(--grn);}',
+      '.vcl-set-h .st.warn{color:var(--ac);}.vcl-set-h .st.warn i{background:var(--ac);}',
+      '.vcl-set-toggle{appearance:none;flex:0 0 auto;width:32px;height:32px;border:1px solid var(--bdl);border-radius:var(--radius-sm);background:transparent;color:var(--txm);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:15px;transition:color .16s,background .16s,border-color .16s;}',
+      '.vcl-set-toggle:hover{color:var(--tx);border-color:var(--ac);}',
+      '.vcl-set-toggle.on{color:var(--acs);border-color:var(--ac);}',
+      '.vcl-set-warn{display:flex;align-items:center;gap:8px;margin:10px 0 0 48px;font:500 11.5px/1.4 var(--sans);color:var(--txd);}',
+      '.vcl-set-warn::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--ac);flex:0 0 auto;}',
+      '.vcl-set-warn .tx{flex:1;min-width:0;}',
+      '.vcl-set-fix{margin:8px 0 0 48px;font:400 11.5px/1.6 var(--sans);color:var(--txm);}',
+      '.vcl-set-fix b{color:var(--txd);font-weight:600;}',
+      '.vcl-set-uri{display:flex;align-items:center;gap:6px;margin-top:6px;padding:6px 6px 6px 10px;border:1px solid var(--bd);border-radius:var(--radius-sm);background:var(--field,#232428);}',
+      '.vcl-set-uri code{flex:1;min-width:0;font:500 11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--txd);word-break:break-all;}',
+      '.vcl-set-more{margin:14px 0 0 48px;}',
+      '.vcl-set-more[hidden],.vcl-set-fix[hidden],.vcl-help[hidden]{display:none;}',
+      '.vcl-set-more .vcl-fld{margin-bottom:12px;}',
+      '.vcl-set-act{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0;}',
+      '.vcl-link{appearance:none;background:transparent;border:1px solid var(--bdl);border-radius:var(--radius-sm);color:var(--txd);font:500 11.5px/1 var(--sans);cursor:pointer;height:28px;padding:0 10px;transition:color .16s,border-color .16s;}',
+      '.vcl-link:hover{color:var(--ac);border-color:var(--ac);}',
+      '.vcl-link.danger{color:var(--err);}',
+      '.vcl-link.danger:hover{border-color:var(--err);}',
+      '.vcl-help{margin:10px 0 4px;padding:11px 13px;border:1px solid var(--bd);border-radius:var(--radius-sm);background:var(--s2);font:400 11.5px/1.65 var(--sans);color:var(--txm);}',
+      '.vcl-help code{font:500 11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--txd);background:var(--s3);padding:1px 5px;border-radius:3px;word-break:break-all;}',
       '.vcl-help b{color:var(--txd);font-weight:600;}',
       '.vcl-set-sep{height:1px;background:var(--bd);margin:20px 0 0;}',
 
@@ -336,7 +377,7 @@
       '.vcl-prev{background:var(--s2);border-radius:var(--radius);overflow:auto;max-height:64vh;display:flex;align-items:center;justify-content:center;}',
       '.vcl-prev img,.vcl-prev video{max-width:100%;max-height:64vh;display:block;}',
       '.vcl-prev iframe{width:100%;height:64vh;border:0;background:#fff;}',
-      '.vcl-prev pre{margin:0;padding:15px;font:400 12px/1.65 var(--mono,"IBM Plex Mono",monospace);color:var(--tx);white-space:pre-wrap;word-break:break-word;width:100%;}',
+      '.vcl-prev pre{margin:0;padding:15px;font:400 12px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--tx);white-space:pre-wrap;word-break:break-word;width:100%;}',
       '.vcl-sheet{width:100%;align-self:stretch;overflow:auto;}',
       '.vcl-sheet table{border-collapse:collapse;font:400 12px/1.5 var(--sans);color:var(--tx);}',
       '.vcl-sheet th,.vcl-sheet td{border:1px solid var(--bd);padding:6px 10px;text-align:left;vertical-align:top;white-space:pre-wrap;max-width:340px;}',
@@ -360,18 +401,47 @@
       '.vcl-toast.bad{color:var(--err);border-color:rgba(214,138,124,.4);}',
       '@keyframes vclin{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}',
 
-      /* AI answer */
-      '.vcl-aians{border:1px solid var(--acl);border-radius:var(--radius);background:rgba(141,118,154,.06);padding:12px 14px;margin:10px 0;font:400 12.5px/1.6 var(--sans);color:var(--txd);display:flex;gap:9px;}',
-      '.vcl-aians svg{font-size:15px;color:var(--ac);flex:0 0 auto;margin-top:1px;}',
-
       /* phone tuning */
       '@media(max-width:760px){',
       '.vcl-stores{grid-template-columns:1fr;gap:8px;}',
-      '.vcl-store{padding:11px 13px;}',
-      '.vcl-item{padding:10px 11px;gap:9px;}',
-      '.vcl-bar{padding:8px 0;gap:7px;}',
-      '.vcl-box{max-height:92vh;}',
+      '.vcl-item{padding:10px 12px;gap:11px;}',
+      '.vcl-bar{padding:10px 0;gap:8px;}',
+      // The search takes the whole row; the view/sort/actions strip goes under
+      // it on one line and scrolls sideways if it must.
+      '.vcl-tools{flex-wrap:wrap;gap:8px;}',
+      '.vcl-search{flex:1 0 100%;height:40px;}',
+      '.vcl-search input{font-size:16px;}',
+      '.vcl-ctl{flex:1 1 100%;min-width:0;}',
+      '.vcl-ctl .vcl-tool.primary{margin-left:auto;}',
+      '.vcl-setup span{display:none;}',
+      '.vcl-setup{width:36px;padding:0;}',
       '.vcl-dock{right:8px;left:8px;width:auto;}',
+      // Dialogs become bottom sheets.
+      '.vcl-ov{align-items:flex-end;padding:max(12px,env(safe-area-inset-top,0px)) 0 0;}',
+      '.vcl-box,.vcl-box.wide{max-width:none;border-radius:16px 16px 0 0;border-bottom:0;max-height:calc(100dvh - max(12px,env(safe-area-inset-top,0px)));animation:vclsheet .24s cubic-bezier(.2,.8,.3,1);}',
+      '.vcl-box-h{padding:16px 16px 14px;}',
+      '.vcl-box-b{padding:16px;}',
+      '.vcl-box-f{padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));}',
+      '.vcl-box-f>*{flex:1 1 110px;}',
+      '.vcl-fld input,.vcl-fld select{font-size:16px;}',
+      '.vcl-set-row{padding:14px 12px;}',
+      '.vcl-set-warn,.vcl-set-fix,.vcl-set-more{margin-left:0;}',
+      '}',
+      // Narrow phones: Upload keeps its place as the one solid button but
+      // drops its word, so the whole strip fits without sideways scrolling.
+      '@media(max-width:480px){',
+      '.vcl-ctl{gap:6px;}',
+      '.vcl-ctl .vcl-vsep{display:none;}',
+      '.vcl-ctl .vcl-tool.primary{width:40px;padding:0;}',
+      '.vcl-ctl .vcl-tool.primary span{display:none;}',
+      '.vcl-seg button{width:28px;}',
+      '}',
+      '@media(pointer:coarse){',
+      '.vcl-chip,.vcl-tool,.vcl-dd,.vcl-sortdir,.vcl-seg{height:40px;}',
+      '.vcl-tool.icon,.vcl-setup{width:40px;}',
+      '.vcl-seg button{width:34px;}',
+      '.vcl-ib{width:38px;height:38px;}',
+      '.vcl-btn{height:42px;}',
       '}'
     ].join('\n');
     document.head.appendChild(s);
@@ -494,7 +564,7 @@
   async function loadFolder(providerId, folderId, opts) {
     opts = opts || {};
     var seq = ++loadSeq;
-    ST.loading = true; ST.err = ''; ST.aiAnswer = '';
+    ST.loading = true; ST.err = '';
     if (!opts.keepSel) clearSel();
     render();
     try {
@@ -562,7 +632,7 @@
     ST.provider = providerId;
     ST.folder = folderId;
     ST.pane = 'files';
-    ST.query = ''; ST.aiMode = false;
+    ST.query = '';
     if (push) ST.trail.push({ id: folderId, name: name, provider: providerId });
     loadFolder(providerId, folderId);
   }
@@ -575,7 +645,7 @@
   }
   function goRoot() {
     ST.trail = []; ST.provider = null; ST.folder = null; ST.pane = 'files';
-    ST.query = ''; ST.aiMode = false;
+    ST.query = '';
     loadFolder(null, null);
   }
 
@@ -606,7 +676,7 @@
       if (f.kind && vc().kindOf(e) !== f.kind) return false;
       if (f.since && (e.modified || 0) < Number(f.since)) return false;
       if (f.minSize && (e.size || 0) < Number(f.minSize)) return false;
-      if (ST.query && !ST.aiMode && e.name.toLowerCase().indexOf(ST.query.toLowerCase()) < 0) return false;
+      if (ST.query && e.name.toLowerCase().indexOf(ST.query.toLowerCase()) < 0) return false;
       return true;
     });
   }
@@ -656,12 +726,6 @@
     if (anyConnected) panel.appendChild(buildStores());
 
     if (ST.err) panel.appendChild(el('div', { class: 'vcl-err', text: ST.err }));
-    if (ST.aiAnswer) {
-      panel.appendChild(el('div', { class: 'vcl-aians' }, [
-        el('span', { html: ICON.spark }), el('div', { text: ST.aiAnswer })
-      ]));
-    }
-
     var body = el('div', { class: 'vcl-body' + (ST.provider ? ' has-tree' : '') });
     if (ST.provider) body.appendChild(buildTree());
     body.appendChild(buildFiles(S));
@@ -671,12 +735,21 @@
     renderDock();
   }
 
+  // The toolbar is two rows, each with one job:
+  //   1. WHERE — the clouds, then Warden's own lists (Favorites, Recent, Trash,
+  //      Activity), as one quiet strip; Setup sits at its far end.
+  //   2. WHAT  — search, the view and
+  //      sort controls, and the actions for the folder you're in.
+  // The breadcrumb follows, then the filter row while a search is active. It
+  // used to be three rows of equally loud outlined buttons, which is what made
+  // the tab feel cluttered.
   function buildBar(S) {
     var bar = el('div', { class: 'vcl-bar' });
 
-    // Row 1 — provider chips + panes
-    var r1 = el('div', { class: 'vcl-row scrollx' });
-    r1.appendChild(el('button', {
+    // Row 1 — where: clouds | lists, Setup at the end
+    var r1 = el('div', { class: 'vcl-row vcl-nav' });
+    var strip = el('div', { class: 'vcl-row scrollx vcl-strip', 'data-sb-strip': '' });
+    strip.appendChild(el('button', {
       class: 'vcl-chip' + (ST.pane === 'files' && !ST.provider ? ' on' : ''),
       html: '<span class="dot' + (vc().connected().length ? ' live' : '') + '"></span>All clouds',
       onclick: goRoot
@@ -687,7 +760,7 @@
       // lapsed session shows up, and pressing it is the click that permits the
       // sign-in window — nothing else in the app is allowed to summon one.
       var stale = !!(p.needsReauth && p.needsReauth());
-      r1.appendChild(el('button', {
+      strip.appendChild(el('button', {
         class: 'vcl-chip' + (ST.provider === p.id && ST.pane === 'files' ? ' on' : ''),
         title: stale ? 'Session expired — click to reconnect' + (p.account && p.account() ? ' as ' + p.account() : '') : '',
         html: '<span class="dot' + (p.connected() ? (stale ? ' stale' : ' live') : '') + '"></span>' + p.icon + esc(p.label),
@@ -698,9 +771,10 @@
         }
       }));
     });
+    strip.appendChild(el('span', { class: 'vcl-vsep', 'aria-hidden': 'true' }));
     [['favorites', 'Favorites', ICON.star], ['recent', 'Recent', ICON.clock],
      ['trash', 'Trash', ICON.trash], ['activity', 'Activity', ICON.activity]].forEach(function (t) {
-      r1.appendChild(el('button', {
+      strip.appendChild(el('button', {
         class: 'vcl-chip' + (ST.pane === t[0] ? ' on' : ''),
         html: t[2] + esc(t[1]),
         onclick: function () {
@@ -709,24 +783,29 @@
         }
       }));
     });
-    r1.appendChild(el('button', { class: 'vcl-chip', html: ICON.cog + 'Setup', onclick: openSetup }));
+    r1.appendChild(strip);
+    r1.appendChild(el('button', {
+      class: 'vcl-tool vcl-setup', html: ICON.cog + '<span>Setup</span>',
+      title: 'Cloud setup — connect Google Drive and Dropbox', 'aria-label': 'Cloud setup',
+      onclick: openSetup
+    }));
     bar.appendChild(r1);
 
-    // Row 2 — search + views + actions
-    var r2 = el('div', { class: 'vcl-row' });
+    // Row 2 — what: search + view/sort + this folder's actions
+    var r2 = el('div', { class: 'vcl-row vcl-tools' });
     // type=text, not type=search: the native search field paints its own clear
     // button, which Chrome/Edge render as a blue ✕ that ignores the theme. We
     // draw our own below.
     var input = el('input', {
       type: 'text', id: 'vcl-q', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false',
-      placeholder: ST.aiMode ? 'Ask about your files…' : 'Search files and folders…',
+      placeholder: 'Search files and folders…',
       value: ST.query, 'aria-label': 'Search cloud files'
     });
     var clearBtn = el('button', {
       class: 'vcl-clear', html: ICON.x, title: 'Clear search', 'aria-label': 'Clear search',
       style: ST.query ? '' : 'display:none',
       onclick: function () {
-        ST.query = ''; input.value = ''; ST.aiAnswer = '';
+        ST.query = ''; input.value = '';
         clearBtn.style.display = 'none';
         paintFilters(); loadFolder(ST.provider, ST.folder);
         input.focus();
@@ -736,29 +815,21 @@
     input.addEventListener('input', function () {
       ST.query = input.value;
       clearBtn.style.display = ST.query ? '' : 'none';
-      if (ST.aiMode) return;                       // AI runs on Enter, not per keypress
       clearTimeout(searchTimer);
       // Repaint ONLY the filter row and the file list. A full render() rebuilds
       // this input, and replacing a focused field mid-word tears down the mobile
       // keyboard — which is what made typing here impossible on a phone.
       searchTimer = setTimeout(function () { runSearch(); }, 260);
     });
-    input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); runSearch(true); } });
+    input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); runSearch(); } });
     var search = el('div', { class: 'vcl-search' }, [
       el('span', { html: ICON.search }),
       input,
       clearBtn
     ]);
     r2.appendChild(search);
-    // AI search used to be a glyph inside the field, where it read as an
-    // anonymous circle. It's a labelled toggle now — same feature, legible.
-    r2.appendChild(el('button', {
-      class: 'vcl-chip' + (ST.aiMode ? ' on' : ''), html: ICON.spark + 'Ask AI',
-      title: 'Search in plain English, e.g. "tax documents from last year"',
-      'aria-pressed': ST.aiMode ? 'true' : 'false',
-      onclick: function () { ST.aiMode = !ST.aiMode; render(); setTimeout(function () { var q = $('vcl-q'); if (q) q.focus(); }, 30); }
-    }));
 
+    var ctl = el('div', { class: 'vcl-row scrollx vcl-ctl', 'data-sb-strip': '' });
     var seg = el('div', { class: 'vcl-seg' });
     [['list', ICON.list, 'List view'], ['grid', ICON.grid, 'Grid view'], ['compact', ICON.compact, 'Compact view']].forEach(function (v) {
       seg.appendChild(el('button', {
@@ -766,33 +837,38 @@
         onclick: function () { S.view = v[0]; vc().save(); render(); }
       }));
     });
-    r2.appendChild(seg);
+    ctl.appendChild(seg);
 
+    // Sort field and direction are one control: the menu, joined to its arrow.
     // A native <select> can't be themed — its popup is drawn by the OS, which is
     // why it showed up as a white/blue list against everything else here.
-    r2.appendChild(dropdown(
+    var sort = el('div', { class: 'vcl-sortgrp' });
+    sort.appendChild(dropdown(
       [['name', 'Name'], ['modified', 'Modified'], ['created', 'Created'], ['size', 'Size'], ['type', 'Type']],
       S.sortKey, 'Sort by',
       function (v) { S.sortKey = v; vc().save(); render(); }
     ));
-    r2.appendChild(el('button', {
-      class: 'vcl-chip', text: S.sortDir === 'asc' ? '↑' : '↓',
+    sort.appendChild(el('button', {
+      class: 'vcl-sortdir', text: S.sortDir === 'asc' ? '↑' : '↓',
       title: S.sortDir === 'asc' ? 'Ascending' : 'Descending', 'aria-label': 'Toggle sort direction',
       onclick: function () { S.sortDir = S.sortDir === 'asc' ? 'desc' : 'asc'; vc().save(); render(); }
     }));
+    ctl.appendChild(sort);
 
     if (ST.provider) {
       var prov = vc().get(ST.provider);
-      r2.appendChild(el('button', { class: 'vcl-chip', html: ICON.upload + 'Upload', onclick: pickUpload }));
-      r2.appendChild(el('button', { class: 'vcl-chip', html: ICON.folderPlus + 'New folder', onclick: newFolder }));
+      ctl.appendChild(el('span', { class: 'vcl-vsep', 'aria-hidden': 'true' }));
       var openUrl = (prov.cfg && prov.cfg().openUrl) || '';
       if (openUrl) {
-        r2.appendChild(el('a', {
-          class: 'vcl-chip', href: openUrl, target: '_blank', rel: 'noopener',
-          html: ICON.ext + 'Open ' + esc(prov.label), style: 'text-decoration:none;'
+        ctl.appendChild(el('a', {
+          class: 'vcl-tool icon', href: openUrl, target: '_blank', rel: 'noopener',
+          html: ICON.ext, title: 'Open ' + prov.label, 'aria-label': 'Open ' + prov.label
         }));
       }
+      ctl.appendChild(el('button', { class: 'vcl-tool icon', html: ICON.folderPlus, title: 'New folder', 'aria-label': 'New folder', onclick: newFolder }));
+      ctl.appendChild(el('button', { class: 'vcl-tool primary', html: ICON.upload + '<span>Upload</span>', onclick: pickUpload }));
     }
+    r2.appendChild(ctl);
     bar.appendChild(r2);
 
     // Row 3 — breadcrumb + filters
@@ -808,7 +884,7 @@
     // Always present, filled or emptied by paintFilters(). If this row were
     // added/removed by render() the toolbar would rebuild on the first keystroke
     // — taking the focused search box with it.
-    bar.appendChild(el('div', { class: 'vcl-row scrollx', id: 'vcl-filters' }));
+    bar.appendChild(el('div', { class: 'vcl-row scrollx', id: 'vcl-filters', 'data-sb-strip': '' }));
     setTimeout(paintFilters, 0);
     return bar;
   }
@@ -840,7 +916,7 @@
       class: 'vcl-chip', text: 'Clear',
       onclick: function () {
         ST.filter = { kind: '', since: '', minSize: 0, provider: '' };
-        ST.query = ''; ST.aiAnswer = '';
+        ST.query = '';
         var q = $('vcl-q'); if (q) q.value = '';
         paintFilters(); loadFolder(ST.provider, ST.folder);
       }
@@ -867,20 +943,23 @@
   /* ── Storage dashboard ───────────────────────────────────────────────────*/
   var quotaCache = {};
   var QUOTA_TTL = 90 * 1000;
+  // Inside one cloud only that cloud's meter shows; "All clouds" shows each.
+  // Each is a slim strip (name · used of total · percent over a thin bar)
+  // rather than a tall card, so the files start higher on the screen.
   function buildStores() {
     var wrap = el('div', { class: 'vcl-stores' });
-    vc().connected().forEach(function (p) {
+    vc().connected().filter(function (p) { return !ST.provider || p.id === ST.provider; }).forEach(function (p) {
       var card = el('div', { class: 'vcl-store' });
       var pctEl = el('span', { class: 'pct', text: '…' });
       var fill = el('div', { class: 'vcl-fill', style: 'width:0%;background:' + p.accent });
-      var sub = el('div', { class: 'sub', text: 'Reading storage…' });
+      var sub = el('span', { class: 'sub', text: 'Reading storage…' });
       card.appendChild(el('div', { class: 'vcl-store-h' }, [
         el('span', { class: 'ic', html: p.icon, style: 'color:' + p.accent }),
         el('span', { class: 'nm', text: p.label }),
+        sub,
         pctEl
       ]));
       card.appendChild(el('div', { class: 'vcl-track' }, [fill]));
-      card.appendChild(sub);
 
       // Breakdown is computed from what's loaded, not fetched — a full scan of
       // every file just to color a bar isn't worth the API budget.
@@ -913,7 +992,8 @@
         pctEl.textContent = pct.toFixed(pct < 10 ? 1 : 0) + '%';
         fill.style.width = pct + '%';
         if (pct > 90) fill.style.background = 'var(--err)';
-        sub.textContent = vc().fmtSize(q.used) + ' of ' + vc().fmtSize(q.total) + ' used · ' + vc().fmtSize(Math.max(0, q.total - q.used)) + ' free';
+        sub.textContent = vc().fmtSize(q.used) + ' of ' + vc().fmtSize(q.total);
+        sub.title = vc().fmtSize(Math.max(0, q.total - q.used)) + ' free';
       }
       // Quota used to be re-fetched on EVERY render — two provider API calls per
       // repaint, and render() runs on almost every interaction. Cached with a TTL
@@ -995,7 +1075,7 @@
     if (!list.length) {
       host.appendChild(el('div', { class: 'vcl-empty' }, [
         el('div', { class: 'big', text: ST.query ? 'Nothing matched' : 'This folder is empty' }),
-        el('div', { text: ST.query ? 'Try different words, or switch on AI search to ask in plain English.' : 'Drop files anywhere on this page to upload them here.' })
+        el('div', { text: ST.query ? 'Try different words, or clear the filters.' : 'Drop files anywhere on this page to upload them here.' })
       ]));
       return host;
     }
@@ -1025,7 +1105,6 @@
       sub.appendChild(el('span', { text: prov ? prov.label : e.provider }));
       if (!e.folder) sub.appendChild(el('span', { text: vc().fmtSize(e.size) }));
       sub.appendChild(el('span', { text: vc().fmtDate(e.modified) }));
-      if (e._why) sub.appendChild(el('span', { class: 'why', text: e._why }));
     }
     var meta = el('div', { class: 'vcl-meta' }, [el('div', { class: 'vcl-nm', text: e.name }), compact ? null : sub]);
     var act = el('div', { class: 'vcl-act' }, [
@@ -1525,24 +1604,11 @@
   }
 
   /* ── Search ───────────────────────────────────────────────────────────────*/
-  async function runSearch(force) {
+  async function runSearch() {
     var q = ST.query.trim();
-    if (!q) { ST.aiAnswer = ''; loadFolder(ST.provider, ST.folder); return; }
+    if (!q) { loadFolder(ST.provider, ST.folder); return; }
 
-    if (ST.aiMode) {
-      if (!force) return;
-      ST.loading = true; ST.err = ''; renderFilesOnly();
-      try {
-        // Search the whole connected surface, not just the open folder — "where
-        // is my resume" has no useful answer scoped to one directory.
-        var pool = await gatherAll();
-        var res = await vc().aiSearch(q, pool);
-        ST.entries = res.entries; ST.aiAnswer = res.answer; ST.loading = false; render();
-      } catch (e) { ST.loading = false; ST.err = vc().fmtErr(e); renderFilesOnly(); }
-      return;
-    }
-
-    // Plain search: providers do it server-side so it reaches beyond what's loaded.
+    // Search: providers do it server-side so it reaches beyond what's loaded.
     // Every repaint here is renderFilesOnly() — a full render() would rebuild the
     // search box the user is still typing into.
     var seq = ++loadSeq;
@@ -1557,34 +1623,6 @@
       if (seq !== loadSeq) return;
       ST.loading = false; ST.err = vc().fmtErr(e); renderFilesOnly();
     }
-  }
-
-  // Breadth-first crawl, hard-capped. An unbounded walk of a real Drive is
-  // thousands of calls; 6 folders deep and 1200 entries is enough to answer
-  // "where is X" without hammering the API or the rate limit.
-  async function gatherAll() {
-    var out = [], seen = {};
-    var conn = vc().connected();
-    for (var i = 0; i < conn.length; i++) {
-      var p = conn[i];
-      var frontier = [p.rootId], depth = 0;
-      while (frontier.length && depth < 6 && out.length < 1200) {
-        var next = [];
-        var lists = await Promise.all(frontier.slice(0, 12).map(function (f) {
-          return vc().list(p.id, f).catch(function () { return []; });
-        }));
-        lists.forEach(function (l) {
-          l.forEach(function (e) {
-            var k = e.provider + ':' + e.id;
-            if (seen[k]) return;
-            seen[k] = 1; out.push(e);
-            if (e.folder) next.push(e.id);
-          });
-        });
-        frontier = next; depth++;
-      }
-    }
-    return out;
   }
 
   /* ── Panes: favorites / recent / activity / duplicates ───────────────────*/
@@ -2138,7 +2176,7 @@
     document.querySelectorAll('.vcl-toast, .vcl-ddp').forEach(function (n) { n.remove(); });
     // Leave nothing behind that describes what is in the cloud. Re-mounting
     // after unlock reloads from the provider, so this costs one listing.
-    ST.entries = []; ST.sel = {}; ST.query = ''; ST.aiMode = false; ST.aiAnswer = '';
+    ST.entries = []; ST.sel = {}; ST.query = '';
     ST.err = ''; ST.loading = false; ST.trail = []; ST.pane = 'files';
     ST.provider = null; ST.folder = null;
     ST.filter = { kind: '', since: '', minSize: 0, provider: '' };
@@ -2181,9 +2219,13 @@
     } catch (e) { toast(vc().fmtErr(e), true); render(); }
   }
 
+  // Cloud setup is a short list, one row per cloud: its name, where it stands,
+  // and the one action that matters right now (Connect, or Reconnect). A cloud
+  // that is already set up keeps its fields, Disconnect and the setup help
+  // folded under "Settings" — they are needed once per device, not every time
+  // this opens. A cloud that isn't set up yet opens with its fields showing.
   function openSetup() {
-    var S = vc().settings();
-    var body = el('div', {});
+    var list = el('div', { class: 'vcl-set-list' });
 
     // Field refs are collected per provider rather than read back by index, so a
     // third provider registering doesn't silently shift what "Save" writes where.
@@ -2193,51 +2235,21 @@
     var redirect = esc(location.origin + location.pathname);
 
     vc().all().forEach(function (p) {
+      var row = el('div', { class: 'vcl-set-row' });
+      list.appendChild(row);
       var cfg = (p.cfg && p.cfg()) || {};
       var su = p.setup || { field: 'clientId', label: 'Client ID', placeholder: '', openPlaceholder: '', hint: function () { return ''; } };
-      var idField = el('input', { type: 'text', value: cfg[su.field] || '', placeholder: su.placeholder });
-      var urlField = el('input', { type: 'url', value: cfg.openUrl || '', placeholder: su.openPlaceholder });
+      var idField = el('input', { type: 'text', value: cfg[su.field] || '', placeholder: su.placeholder, autocomplete: 'off', spellcheck: 'false' });
+      var urlField = el('input', { type: 'url', value: cfg.openUrl || '', placeholder: su.openPlaceholder, autocomplete: 'off', spellcheck: 'false' });
 
+      var configured = p.configured();
       var live = p.connected();
       var stale = !!(p.needsReauth && p.needsReauth());
       var acct = (p.account && p.account()) || '';
+      var tone = live ? (stale ? 'warn' : 'on') : '';
       var status = live
-        ? (stale ? 'Session expired — reconnect' : 'Connected' + (acct ? ' as ' + acct : ''))
-        : p.configured() ? 'Not connected' : 'Not set up';
-      body.appendChild(el('div', { class: 'vcl-set-h' }, [
-        el('span', { class: 'ic', html: p.icon, style: 'color:' + p.accent }),
-        el('span', { class: 'nm', text: p.label }),
-        el('span', { class: 'st' + (live && !stale ? ' on' : '') }, [
-          el('i', {}), el('span', { text: status })
-        ])
-      ]));
-      body.appendChild(el('div', { class: 'vcl-fld' }, [el('label', { text: su.label }), idField]));
-      body.appendChild(el('div', { class: 'vcl-fld' }, [el('label', { text: 'Open link' }), urlField]));
-
-      // Reconnecting repeatedly is the symptom of a missing redirect URI, and it
-      // looks identical to an ordinary expired session — so when background
-      // renewal has never once worked on this device, say which one it is
-      // instead of letting the user press Reconnect every hour forever.
-      if (live && p.renewalWorks && !p.renewalWorks() && p.redirectUri) {
-        body.appendChild(el('div', {
-          class: 'vcl-help',
-          html: 'Background renewal hasn’t worked on this device yet, so the connection needs a manual Reconnect about once an hour. ' +
-            'Add <code>' + esc(p.redirectUri()) + '</code> under <b>Authorized redirect URIs</b> on this OAuth client to fix it.'
-        }));
-      }
-
-      // Instructions are collapsed by default. Once you're connected they're
-      // pure clutter — but a new device or a second person setting this up from
-      // scratch still needs them, so they stay one click away rather than gone.
-      var help = el('div', { class: 'vcl-help', style: 'display:none' , html: su.hint(origin, redirect) });
-      var helpBtn = el('button', {
-        class: 'vcl-link', text: 'Setup help',
-        onclick: function () {
-          var open = help.style.display !== 'none';
-          help.style.display = open ? 'none' : '';
-          helpBtn.textContent = open ? 'Setup help' : 'Hide help';
-        }
-      });
+        ? (stale ? 'Session expired' : (acct || 'Connected'))
+        : configured ? 'Not connected on this device' : 'Not set up';
 
       // One writer for both Save and Connect — they must never disagree.
       function commit() {
@@ -2247,25 +2259,97 @@
       }
       fields.push(commit);
 
-      var actions = el('div', { class: 'vcl-set-act' });
-      actions.appendChild(el('button', {
-        class: 'vcl-btn gold sm', text: live ? 'Reconnect' : 'Connect',
-        onclick: function () { commit(); closeOverlays(); doConnect(p); }
-      }));
+      var details = el('div', { class: 'vcl-set-more', hidden: configured ? '' : null });
+      var more = el('button', {
+        class: 'vcl-set-toggle', type: 'button', html: ICON.cog,
+        title: 'Settings', 'aria-label': p.label + ' settings', 'aria-expanded': configured ? 'false' : 'true',
+        onclick: function () {
+          var open = details.hasAttribute('hidden');
+          if (open) details.removeAttribute('hidden'); else details.setAttribute('hidden', '');
+          more.setAttribute('aria-expanded', open ? 'true' : 'false');
+          more.classList.toggle('on', open);
+        }
+      });
+      if (!configured) more.classList.add('on');
+
+      // Connected and healthy: Reconnect is a quiet option. Expired or never
+      // connected here: it's the thing to do, so it's the solid button.
+      var primary = !live || stale;
+      row.appendChild(el('div', { class: 'vcl-set-h' }, [
+        el('span', { class: 'ic', html: p.icon, style: 'color:' + p.accent }),
+        el('div', { class: 'who' }, [
+          el('div', { class: 'nm', text: p.label }),
+          el('div', { class: 'st ' + tone }, [el('i', {}), el('span', { text: status })])
+        ]),
+        el('button', {
+          class: 'vcl-btn sm' + (primary ? ' gold' : ''), type: 'button',
+          text: live ? 'Reconnect' : 'Connect',
+          onclick: function () { commit(); closeOverlays(); doConnect(p); }
+        }),
+        more
+      ]));
+
+      // Reconnecting repeatedly is the symptom of a missing redirect URI, and it
+      // looks identical to an ordinary expired session — so when background
+      // renewal has never once worked on this device, say which one it is
+      // instead of letting the user press Reconnect every hour forever. One
+      // line; the fix (with a copy button for the URI) opens under it.
+      if (live && p.renewalWorks && !p.renewalWorks() && p.redirectUri) {
+        var uri = p.redirectUri();
+        var fix = el('div', { class: 'vcl-set-fix', hidden: '' }, [
+          el('div', { html: 'Add this under <b>Authorized redirect URIs</b> on the OAuth client:' }),
+          el('div', { class: 'vcl-set-uri' }, [
+            el('code', { text: uri }),
+            el('button', {
+              class: 'vcl-ib', type: 'button', html: ICON.copy, title: 'Copy', 'aria-label': 'Copy redirect URI',
+              onclick: function () {
+                try { navigator.clipboard.writeText(uri).then(function () { toast('Copied'); }, function () { toast('Could not copy', true); }); }
+                catch (e) { toast('Could not copy', true); }
+              }
+            })
+          ])
+        ]);
+        var fixBtn = el('button', {
+          class: 'vcl-link', type: 'button', text: 'How to fix',
+          onclick: function () {
+            var open = fix.hasAttribute('hidden');
+            if (open) fix.removeAttribute('hidden'); else fix.setAttribute('hidden', '');
+            fixBtn.textContent = open ? 'Hide' : 'How to fix';
+          }
+        });
+        row.appendChild(el('div', { class: 'vcl-set-warn' }, [
+          el('span', { class: 'tx', text: 'Needs a manual reconnect about once an hour' }), fixBtn
+        ]));
+        row.appendChild(fix);
+      }
+
+      // Instructions stay one click away for a new device or a second person
+      // setting this up from scratch.
+      var help = el('div', { class: 'vcl-help', hidden: '', html: su.hint(origin, redirect) });
+      var helpBtn = el('button', {
+        class: 'vcl-link', type: 'button', text: 'Setup help',
+        onclick: function () {
+          var open = help.hasAttribute('hidden');
+          if (open) help.removeAttribute('hidden'); else help.setAttribute('hidden', '');
+          helpBtn.textContent = open ? 'Hide help' : 'Setup help';
+        }
+      });
+      details.appendChild(el('div', { class: 'vcl-fld' }, [el('label', { text: su.label }), idField]));
+      details.appendChild(el('div', { class: 'vcl-fld' }, [el('label', { text: 'Open link' }), urlField]));
+      var foot = el('div', { class: 'vcl-set-act' }, [helpBtn, el('span', { style: 'flex:1' })]);
       if (live) {
-        actions.appendChild(el('button', {
-          class: 'vcl-btn danger sm', text: 'Disconnect',
+        foot.appendChild(el('button', {
+          class: 'vcl-link danger', type: 'button', text: 'Disconnect',
           onclick: function () { p.disconnect(); toast(p.label + ' disconnected'); closeOverlays(); render(); }
         }));
       }
-      actions.appendChild(el('span', { style: 'flex:1' }));
-      actions.appendChild(helpBtn);
-      body.appendChild(actions);
-      body.appendChild(help);
+      details.appendChild(foot);
+      details.appendChild(help);
+      row.appendChild(details);
     });
 
-    modal('Cloud setup', body, [
-      el('button', { class: 'vcl-btn', text: 'Close', onclick: closeOverlays }),
+    modal('Cloud setup', list, [
+      el('button', { class: 'vcl-btn', text: 'Cancel', onclick: closeOverlays }),
       el('button', {
         class: 'vcl-btn gold', text: 'Save',
         onclick: function () {
@@ -2273,7 +2357,7 @@
           closeOverlays(); toast('Saved'); render();
         }
       })
-    ], true);
+    ]);
   }
 
   /* ── Boot ─────────────────────────────────────────────────────────────────*/

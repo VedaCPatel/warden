@@ -35,7 +35,7 @@ const realFetch = globalThis.fetch;
 globalThis.fetch = async (u) => {
   firestoreHits.push(String(u));
   // Enough shape for the token exchange and the document read to not throw.
-  return new Response(JSON.stringify({ access_token: 'stub', expires_in: 3600, fields: {} }),
+  return new Response(JSON.stringify({ access_token: 'stub', expires_in: 3600, fields: { tabOrder: { arrayValue: { values: [{ stringValue: 'apikeys' }, { stringValue: 'links' }] } } } }),
     { status: 200, headers: { 'Content-Type': 'application/json' } });
 };
 
@@ -72,12 +72,23 @@ console.log('\nwarden-links');
   ok('unset WARDEN_KEY refuses everything', noSecret.code === 401, 'got ' + noSecret.code);
 
   firestoreHits = [];
-  await status(links, 'https://w/links', { headers: { 'X-Warden-Key': KEY } }, ENV);
+  const get = await status(links, 'https://w/links', { headers: { 'X-Warden-Key': KEY } }, ENV);
+  ok('returns the app tab order to the Launcher', JSON.stringify(JSON.parse(get.body).tabOrder) === '["apikeys","links"]');
   ok('correct key reaches Firestore', firestoreHits.length > 0);
   ok('targets dashboards/warden_links', firestoreHits.some(u => u.includes('dashboards/warden_links')),
      firestoreHits.join(' '));
   ok('never targets Tony\'s documents',
      !firestoreHits.some(u => /dashboards\/(keychain|veda_links|vault_pw)/.test(u)));
+
+  firestoreHits = [];
+  const put = await status(links, 'https://w/links', {
+    method: 'PUT', headers: { 'X-Warden-Key': KEY },
+    body: JSON.stringify({ connections: [], colmap: [], tabOrder: ['links'] })
+  }, ENV);
+  ok('Launcher reordering leaves the saved app tab order alone',
+    put.code === 200 &&
+    JSON.stringify(new URL(firestoreHits.at(-1)).searchParams.getAll('updateMask.fieldPaths')) ===
+      '["connections","colmap","savedAt"]');
 
   firestoreHits = [];
   await status(links, 'https://w/', { headers: { 'X-Warden-Key': KEY } }, ENV);

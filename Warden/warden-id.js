@@ -147,6 +147,7 @@
   ];
 
   var SORTS = [
+    { id: 'custom', label: 'Custom Order' },
     { id: 'added', label: 'Recently Added' },
     { id: 'updated', label: 'Recently Updated' },
     { id: 'alpha', label: 'Alphabetical' },
@@ -382,8 +383,20 @@
 
   // Pinned documents always float, then the chosen sort decides the rest, so
   // switching sort mode never buries something the user deliberately pinned.
+  function byAdded(a, b) { return (ts(b, 'createdAt') || ts(b, 'updatedAt')) - (ts(a, 'createdAt') || ts(a, 'updatedAt')) || cmpTitle(a, b); }
+  // Custom order is the one you dragged: documents never placed (new ones)
+  // first, newest first, then the arranged ones by `order`. Pinned documents
+  // don't float here — the arrangement IS the priority.
+  function customOrder(list) {
+    var placed = list.filter(hasOrder).sort(function (a, b) { return a.order - b.order || cmpTitle(a, b); });
+    return list.filter(function (i) { return !hasOrder(i); }).sort(byAdded).concat(placed);
+  }
+  // The sort a fresh view starts on: Custom once anything has been arranged.
+  function defaultSort(items) { return (items || []).some(hasOrder) ? 'custom' : 'added'; }
+
   function sortDocs(items, mode) {
     var list = (items || []).slice();
+    if (mode === 'custom') return customOrder(list);
     var cmp;
     if (mode === 'alpha') cmp = cmpTitle;
     else if (mode === 'updated') cmp = function (a, b) { return (ts(b, 'modifiedAt') || ts(b, 'updatedAt')) - (ts(a, 'modifiedAt') || ts(a, 'updatedAt')) || cmpTitle(a, b); };
@@ -403,6 +416,20 @@
       if (!!a.favorite !== !!b.favorite) return a.favorite ? -1 : 1;
       return cmp(a, b);
     });
+  }
+  // A drag of the VISIBLE cards (one filter's worth, or all of them) becomes an
+  // order for EVERY document: the full list in its current order, with the
+  // visible ones' slots refilled in their new order. Returns only the writes
+  // that change something: [{ id, order }].
+  function reorderPlan(visibleIds, allItems, mode) {
+    var full = sortDocs(allItems, mode).map(function (i) { return i.id; });
+    var vis = {}; visibleIds.forEach(function (id) { vis[id] = true; });
+    var k = 0;
+    var next = full.map(function (id) { return vis[id] ? visibleIds[k++] : id; });
+    var byId = {}; (allItems || []).forEach(function (i) { byId[i.id] = i; });
+    var out = [];
+    next.forEach(function (id, idx) { if (byId[id] && byId[id].order !== idx) out.push({ id: id, order: idx }); });
+    return out;
   }
   function filterDocs(items, group) {
     if (!group || group === 'all') return (items || []).slice();
@@ -492,6 +519,7 @@
     normalize: normalize, normalizeAttachment: normalizeAttachment, summarize: summarize, validate: validate,
     // ordering / filtering
     hasOrder: hasOrder, nextTopOrder: nextTopOrder, sortDocs: sortDocs, filterDocs: filterDocs,
+    defaultSort: defaultSort, reorderPlan: reorderPlan,
     groupCounts: groupCounts, expiringSoon: expiringSoon,
     // autofill
     SENSITIVE_TYPES: SENSITIVE_TYPES, isSensitive: isSensitive, autofillValues: autofillValues,

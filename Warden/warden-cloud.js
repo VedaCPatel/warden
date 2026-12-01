@@ -3,7 +3,7 @@
  *
  * The non-visual half of Warden's Cloud tab: a provider registry, the two
  * concrete providers (Google Drive, Dropbox), the Firebase-synced settings
- * store, an upload queue, an offline metadata cache and the AI search client.
+ * store, an upload queue and an offline metadata cache.
  * Everything that paints lives in warden-cloud-ui.js.
  *
  * ── Provider architecture ───────────────────────────────────────────────────
@@ -1296,45 +1296,6 @@
     return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
   }
 
-  /* ── AI smart search ───────────────────────────────────────────────────────
-   * Goes through the personal-ai Worker, which holds the Gemini key as a
-   * server-side secret. A key in this file would be published with the page —
-   * GitHub Pages serves the repo verbatim — so there is deliberately no key
-   * here and no way to set one from the UI.
-   *
-   * The worker gets file METADATA only (name, kind, size, dates, folder). File
-   * contents are never uploaded: Warden can read your whole Drive, and shipping
-   * that to an LLM to answer "where's my resume" is not a trade worth making.
-   * The model returns ids to surface; ranking happens against the local list. */
-  // Optional. The Cloud tab ships present but unconfigured; an empty endpoint
-  // disables the AI search box rather than pointing it at somebody else's worker.
-  var AI_ENDPOINT = ((typeof self !== 'undefined' && self.WARDEN_CFG) || {}).AI_ENDPOINT ||
-                    ((typeof window !== 'undefined' && window.WARDEN_CONFIG) || {}).aiEndpoint || '';
-
-  async function aiSearch(query, entries) {
-    var slim = entries.slice(0, 400).map(function (e, i) {
-      return { i: i, name: e.name, kind: kindOf(e), size: e.size, modified: e.modified ? new Date(e.modified).toISOString().slice(0, 10) : '', folder: !!e.folder, provider: e.provider };
-    });
-    // Say which key to bill explicitly. Warden has no profile switcher — it is
-    // Tony's, single-user — so the worker's `|| 'tony'` fallback already routed
-    // here correctly, but only by accident of the default. Naming the profile
-    // means a future change to that default (or a second profile arriving in
-    // Warden) can't silently start charging the wrong person's Gemini quota.
-    var r = await fetch(AI_ENDPOINT, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query: String(query), files: slim, profile: 'tony' })
-    });
-    if (!r.ok) throw new Error('AI search is unavailable right now.');
-    var j = await r.json();
-    var picks = Array.isArray(j.matches) ? j.matches : [];
-    var out = [];
-    picks.forEach(function (p) {
-      var e = entries[typeof p === 'number' ? p : p.i];
-      if (e) out.push(Object.assign({}, e, { _why: (p && p.why) || '' }));
-    });
-    return { entries: out, answer: j.answer || '' };
-  }
-
   // Duplicate detection — local, no AI needed. Same normalised name + same byte
   // size across any provider is a duplicate; size alone is far too noisy.
   function findDuplicates(entries) {
@@ -1429,7 +1390,7 @@
     cacheClear: cacheClear,
     // helpers
     kindOf: kindOf, fmtSize: fmtSize, fmtDate: fmtDate, guessMime: guessMime, fmtErr: fmtErr,
-    aiSearch: aiSearch, findDuplicates: findDuplicates,
+    findDuplicates: findDuplicates,
     Tokens: Tokens
   };
 })();

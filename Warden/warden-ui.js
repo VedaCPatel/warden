@@ -2,20 +2,22 @@
  * warden-ui.js — Warden Password Manager · UI + Firebase adapter (PWA)
  *
  * Self-contained and self-injecting: it hooks into the existing Keychain view
- * (#kc-root) and turns it into "Warden" with five tabs — Passwords · Payments ·
- * ID Docs · Sensitive Info · Links — WITHOUT requiring edits to the 38k-line
+ * (#kc-root) and turns it into "Warden" with its tabs — Passwords · Payments ·
+ * ID Docs · API Keys · Sensitive Info · Links — WITHOUT requiring edits to the 38k-line
  * index.html beyond a single <script src> include. It reuses the app's
  * already-initialised Firebase instance (App Check + anon auth + offline cache)
  * via getApps(), and the existing window.Bio biometric helper.
  *
- * The Payments and ID Docs tabs' rendering/editors live in warden-pay-ui.js and
- * warden-id-ui.js, driven through the `hostCtx()` contract at the bottom of this
+ * The Payments, ID Docs and API Keys tabs' rendering/editors live in
+ * warden-pay-ui.js, warden-id-ui.js and warden-apikey-ui.js, driven through the
+ * `hostCtx()` contract at the bottom of this
  * file — one warden, one session, one DEK, one sync path, but each section's UI
  * stays its own module.
  *
  * Depends on (loaded before it): warden-crypto.js, warden-store.js, warden-session.js
  * Optional: warden-pay.js + warden-pay-ui.js (Payments tab; degrades gracefully)
  * Optional: warden-id.js + warden-id-files.js + warden-id-ui.js (ID Docs tab; ditto)
+ * Optional: warden-apikey.js + warden-apikey-ui.js (API Keys tab; ditto)
  *
  * Data lives E2E-encrypted in a single Firestore doc `dashboards/warden_pw`:
  *     { config:<wrapped-keys/salts/verifier>, items:{ id -> encDoc }, savedAt }
@@ -56,16 +58,11 @@
     t.textContent = msg; t.style.opacity = '1'; t.classList.add('show');
     clearTimeout(t._h); t._h = setTimeout(function () { t.style.opacity = '0'; t.classList.remove('show'); }, 1400);
   }
-  // Drive the sync-status pill under the Warden title (reuses #kc-sync-status).
-  var _syncClearTimer = null;
+  // The sync pill beside the Warden title (#kc-sync-status), Everwell's design
+  // from A1's apphead.js: "Synced" fades, "Sync failed" stays.
   function setWardenSync(state) {
-    var e = $('kc-sync-status'); if (!e) return;
-    clearTimeout(_syncClearTimer);
-    e.style.visibility = 'visible'; e.style.display = 'block';
-    if (state === 'saving') { e.textContent = 'Syncing…'; e.style.color = 'var(--ac)'; }
-    else if (state === 'saved') { e.textContent = 'Synced'; e.style.color = 'var(--txd)'; _syncClearTimer = setTimeout(function () { e.style.visibility = 'hidden'; }, 2000); }
-    else if (state === 'error') { e.textContent = 'Sync failed \u2014 retrying'; e.style.color = '#E74C3C'; }
-    else if (state === 'synced') { e.textContent = 'Synced'; e.style.color = 'var(--txd)'; _syncClearTimer = setTimeout(function () { e.style.visibility = 'hidden'; }, 1500); }
+    if (window.A1Head) window.A1Head.sync($('kc-sync-status'),
+      state === 'saving' ? 'busy' : state === 'error' ? 'err' : state === 'saved' || state === 'synced' ? 'ok' : 'idle');
   }
   // Prefer the app's in-app modal (window.uiConfirm) over the browser's native
   // confirm dialog; fall back to native only if it's unavailable.
@@ -77,7 +74,7 @@
   function faviconUrl(url) {
     // Drawn locally. Fetching these from Google disclosed every saved site's
     // domain to a third party each time the list rendered.
-    try { var host = new URL(/^https?:\/\//i.test(url) ? url : 'https://' + url).hostname; return (function(h){h=String(h||'').replace(/^www\./,'');if(!h)return '';var n=0;for(var i=0;i<h.length;i++)n=(n*31+h.charCodeAt(i))>>>0;var c=/^[a-z0-9]/i.test(h)?h.charAt(0).toUpperCase():'#';return 'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' +'<rect width="64" height="64" rx="14" fill="'+['#f1b0c4','#f6c29e','#f1e19e','#cfe39c','#a9dcb4','#9bd8d0','#a3c8ec','#c3aee6','#e795ae','#f0ac7e','#e7d07e','#b9d683','#8fc99c','#82c6be','#8aafe2','#ab92dc'][n%16]+'"/>' +'<text x="32" y="44" font-family="system-ui,sans-serif" font-size="34" font-weight="600" fill="#2e2833" text-anchor="middle">'+c+'</text></svg>');})(host); } catch (e) { return ''; }
+    try { var host = new URL(/^https?:\/\//i.test(url) ? url : 'https://' + url).hostname; return (function(h){h=String(h||'').replace(/^www\./,'');if(!h)return '';var n=0;for(var i=0;i<h.length;i++)n=(n*31+h.charCodeAt(i))>>>0;var T=['#f1b0c4','#f6c29e','#f1e19e','#cfe39c','#a9dcb4','#9bd8d0','#a3c8ec','#c3aee6','#e795ae','#f0ac7e','#e7d07e','#b9d683','#8fc99c','#82c6be','#8aafe2','#ab92dc'][n%16];var c=/^[a-z0-9]/i.test(h)?h.charAt(0).toUpperCase():'#';return 'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' +'<rect width="64" height="64" rx="14" fill="'+T+'"/>' +'<text x="32" y="44" font-family="system-ui,sans-serif" font-size="34" font-weight="600" fill="#2e2833" text-anchor="middle">'+c+'</text></svg>');})(host); } catch (e) { return ''; }
   }
   function copyText(v, label) { try { navigator.clipboard.writeText(v).then(function () { toast((label || 'Copied') + ' — clears in 30s'); scheduleClipboardClear(v); }); } catch (e) { toast('Copy failed'); } }
   // Clear the clipboard after 30s if it still holds the secret we copied.
@@ -153,10 +150,32 @@
     }
 
     // Remote updates from the shared Firestore listener → merge + notify store.
+    //
+    // MERGED per item (last-write-wins on updatedAt), never replaced. The doc
+    // is written whole, so replacing the mirror with a snapshot threw away any
+    // local write still inside the save debounce — and a snapshot from another
+    // device that raced our save dropped THAT device's item the moment we saved
+    // next. Tombstones are never pruned, so an item missing from a snapshot is
+    // always one of ours that hasn't landed yet: keep it, and write the merged
+    // union back so the cloud copy heals. Converges in one round — the other
+    // device finds nothing missing and doesn't write again.
+    var _localConfigAt = 0, CONFIG_GUARD_MS = 15000;
     window.addEventListener('fb-warden-remote-update', function (e) {
       var d = e.detail; if (!d) return;
-      mirror.config = d.config || mirror.config;
-      mirror.items = d.items || {};
+      // A config we changed moments ago (new master password, recovery key,
+      // biometric slot) wins over a snapshot that may predate our write.
+      if (d.config && Date.now() - _localConfigAt > CONFIG_GUARD_MS) mirror.config = d.config;
+      var remote = d.items || {}, needWriteBack = false;
+      Object.keys(remote).forEach(function (id) {
+        var r = remote[id], l = mirror.items[id];
+        if (!r) return;
+        if (!l || (r.updatedAt || 0) >= (l.updatedAt || 0)) mirror.items[id] = r;
+      });
+      Object.keys(mirror.items).forEach(function (id) {
+        var r = remote[id], l = mirror.items[id];
+        if (!r || (l.updatedAt || 0) > (r.updatedAt || 0)) needWriteBack = true;
+      });
+      if (needWriteBack && loaded) scheduleWrite();
       // Master password changed elsewhere → re-lock this device immediately.
       try { if (session && mirror.config && session.enforceStamp(mirror.config)) { renderLock(true); return; } } catch (err) {}
       var list = Object.keys(mirror.items).map(function (k) { return mirror.items[k]; });
@@ -182,7 +201,7 @@
 
     return {
       async loadConfig() { await ensureLoaded(); return mirror.config ? JSON.parse(JSON.stringify(mirror.config)) : null; },
-      async saveConfig(c) { await ensureLoaded(); mirror.config = JSON.parse(JSON.stringify(c)); scheduleWrite(); },
+      async saveConfig(c) { await ensureLoaded(); mirror.config = JSON.parse(JSON.stringify(c)); _localConfigAt = Date.now(); scheduleWrite(); },
       async listItems() { await ensureLoaded(); return Object.keys(mirror.items).map(function (k) { return JSON.parse(JSON.stringify(mirror.items[k])); }); },
       async putItem(doc) { await ensureLoaded(); mirror.items[doc.id] = JSON.parse(JSON.stringify(doc)); scheduleWrite(); },
       subscribe: function (onItems) { itemSubs.push(onItems); ensureLoaded(); return function () { itemSubs = itemSubs.filter(function (f) { return f !== onItems; }); }; },
@@ -338,7 +357,7 @@
     var r = $('kc-root'); if (r) { r.style.height = '100dvh'; r.style.overflowY = 'auto'; r.style.overflowX = 'clip'; }
     bindPullToRefresh(r);
     ensureSession();
-    // Default to the (non-secret) Links tab — no unlock needed to open Warden.
+    // Default to the (non-secret) Keychain tab — no unlock needed to open Warden.
     // Passwords / Sensitive still require unlock when their tab is selected.
     showTab(activeTab);
   }
@@ -347,14 +366,15 @@
   function injectShell() {
     var root = $('kc-root'); if (!root || $('warden-tabs')) return;
     injectStyles();
-    // Wrap the existing connections content (everything after the header) as the Links tab.
+    // Wrap existing Keychain content (everything after the header) as the Links tab.
     var hbar = root.querySelector('.app-hbar');
     var linksWrap = el('div', { id: 'warden-links-panel', class: 'warden-panel' });
     // Move the existing .kc-wrap (Connections) into the Links panel.
     var kcWrap = root.querySelector('.kc-wrap');
     var tabs = el('div', { id: 'warden-tabs', class: 'warden-tabs' }, [
-      tabBtn('links', 'Links', VI.link), tabBtn('passwords', 'Passwords', VI.key),
+      tabBtn('links', 'Keychain', VI.link), tabBtn('passwords', 'Passwords', VI.key),
       tabBtn('payments', 'Payments', VI.card), tabBtn('iddocs', 'ID Docs', idCardIcon()),
+      tabBtn('apikeys', 'API Keys', apiIcon()),
       tabBtn('sensitive', 'Sensitive Info', VI.archive), tabBtn('cloud', 'Cloud', cloudIcon()),
     ]);
     if (hbar && hbar.nextSibling) root.insertBefore(tabs, hbar.nextSibling); else root.appendChild(tabs);
@@ -362,12 +382,13 @@
     var pwPanel = el('div', { id: 'warden-pw-panel', class: 'warden-panel' });
     var payPanel = el('div', { id: 'warden-payments-panel', class: 'warden-panel', style: 'display:none' });
     var idPanel = el('div', { id: 'warden-iddocs-panel', class: 'warden-panel', style: 'display:none' });
+    var apiPanel = el('div', { id: 'warden-apikeys-panel', class: 'warden-panel', style: 'display:none' });
     var senPanel = el('div', { id: 'warden-sensitive-panel', class: 'warden-panel', style: 'display:none' });
     // Cloud is a secret panel too. It holds no decrypted warden material, but it
     // is a live window onto every connected drive, so it gates on the same
     // master password as Passwords, Payments, ID Docs and Sensitive Info.
     var cloudPanel = el('div', { id: 'warden-cloud-panel', class: 'warden-panel', style: 'display:none' });
-    root.appendChild(pwPanel); root.appendChild(payPanel); root.appendChild(idPanel); root.appendChild(senPanel);
+    root.appendChild(pwPanel); root.appendChild(payPanel); root.appendChild(idPanel); root.appendChild(apiPanel); root.appendChild(senPanel);
     root.appendChild(cloudPanel);
     if (kcWrap) { kcWrap.parentNode.removeChild(kcWrap); linksWrap.appendChild(kcWrap); }
     linksWrap.style.display = 'none'; root.appendChild(linksWrap);
@@ -375,38 +396,83 @@
     var lock = el('div', { id: 'warden-lock', class: 'warden-lock', style: 'display:none' });
     pwPanel.appendChild(lock);
   }
-  // Tab bar drag-to-reorder. The order is Warden-wide UI state, so it rides in
-  // the same synced settings object as everything else in Cloud and lands on the
-  // other devices through its onSnapshot listener — no separate plumbing.
+  // Tab bar drag-to-reorder. The order lives on dashboards/warden_links as
+  // `tabOrder` — the one doc the Launcher extension already polls (through the
+  // keychain-sync Worker), so the extension mirrors the order with no extra
+  // read, and every other Warden tab gets it through the listener warden.html
+  // already has on that doc. One merged-field write per drop.
+  //
+  // It used to live in dashboards/warden_cloud (WardenCloud settings), which the
+  // extension can't reach; an order saved there is carried over once.
+  var TAB_ORDER_LS = 'warden.tabOrder';
   function enableTabReorder(tabs) {
-    if (!window.WardenDrag) return;
-    function VC() { return window.WardenCloud; }
+    if (!window.A1Drag) return;
+    var seenCloud = false;
 
-    window.WardenDrag.enable(tabs, {
-      item: '.warden-tab',
-      key: 'data-tab',
-      onDrop: function (order) {
-        if (!VC()) return;
-        VC().settings().tabOrder = order;
-        VC().save();
+    function apply(order) {
+      if (!Array.isArray(order) || !order.length) return;
+      // A tab is never yanked from under a drag: the order waits for the drop.
+      window.A1Drag.later(function () { applyOrder(tabs, '.warden-tab', 'data-tab', order); });
+      try { localStorage.setItem(TAB_ORDER_LS, JSON.stringify(order)); } catch (e) {}
+    }
+    function save(order) {
+      try { localStorage.setItem(TAB_ORDER_LS, JSON.stringify(order)); } catch (e) {}
+      if (typeof window._fbSaveTabOrder === 'function') window._fbSaveTabOrder(order);
+    }
+
+    // MAGI's drag (dragsort.js): a mouse takes a tab after 4px, a finger after
+    // a 300ms hold, so a swipe still scrolls the strip on a phone.
+    window.A1Drag.sort(tabs, {
+      row: '.warden-tab', axis: 'x', hold: 300,
+      onDrop: function (from, to) {
+        var order = [].map.call(tabs.querySelectorAll(':scope > .warden-tab'), function (b) { return b.getAttribute('data-tab'); });
+        order.splice(to, 0, order.splice(from, 1)[0]);
+        applyOrder(tabs, '.warden-tab', 'data-tab', order);
+        save(order);
       }
     });
 
-    // WardenCloud hydrates from localStorage synchronously at load, so the saved
-    // order is already there on the first paint; the subscription then catches
-    // a reorder made on another device.
-    function apply(s) {
-      if (!s || !s.tabOrder) return;
-      if (tabs.querySelector('.vdrag')) return;      // don't yank a tab mid-drag
-      window.WardenDrag.applyOrder(tabs, '.warden-tab', 'data-tab', s.tabOrder);
-    }
-    function bind() {
-      if (!VC()) { setTimeout(bind, 150); return; }
-      apply(VC().settings());
-      VC().onChange(apply);
-    }
-    bind();
+    // First paint from this device's last known order, then the live doc.
+    try { apply(JSON.parse(localStorage.getItem(TAB_ORDER_LS) || 'null')); } catch (e) {}
+    window.addEventListener('fb-kc-taborder', function (e) { seenCloud = true; apply(e.detail); });
+
+    // One-time carry-over from the old home (warden_cloud) when the keychain doc
+    // has no order yet. Waits for the listener's first snapshot to say so.
+    setTimeout(function migrate() {
+      if (seenCloud) return;
+      var VCl = window.WardenCloud, old = VCl && VCl.settings && VCl.settings().tabOrder;
+      var mine = null; try { mine = JSON.parse(localStorage.getItem(TAB_ORDER_LS) || 'null'); } catch (e) {}
+      var order = Array.isArray(old) && old.length ? old : mine;
+      if (!Array.isArray(order) || !order.length) return;
+      apply(order);
+      if (typeof window._fbSaveTabOrder === 'function') window._fbSaveTabOrder(order);
+    }, 6000);
   }
+
+  // Apply a saved order to a strip (the tab bar, the header actions). Unknown
+  // keys are skipped, and an item the saved order predates (added since) keeps
+  // its default neighbour instead of piling up at the end.
+  function applyOrder(nav, itemSel, keyAttr, saved) {
+    if (!nav || !Array.isArray(saved) || !saved.length) return;
+    var have = {};
+    var nodes = Array.prototype.slice.call(nav.querySelectorAll(itemSel));
+    nodes.forEach(function (n) { have[n.getAttribute(keyAttr)] = n; });
+    var fresh = nodes.filter(function (n) { return saved.indexOf(n.getAttribute(keyAttr)) < 0; });
+    var prevOf = {};
+    fresh.forEach(function (n) { var i = nodes.indexOf(n); prevOf[n.getAttribute(keyAttr)] = i > 0 ? nodes[i - 1] : null; });
+    // Already in this order? Touch nothing (no reflow, no focus loss).
+    var target = saved.filter(function (k) { return have[k]; });
+    var current = nodes.map(function (n) { return n.getAttribute(keyAttr); }).filter(function (k) { return saved.indexOf(k) >= 0; });
+    if (target.join() === current.join()) return;
+    saved.forEach(function (k) { if (have[k]) { nav.appendChild(have[k]); delete have[k]; } });
+    fresh.forEach(function (n) {
+      var p = prevOf[n.getAttribute(keyAttr)];
+      if (p && p.parentNode === nav && p !== n) nav.insertBefore(n, p.nextSibling);
+      else if (!p && nodes[0] && nodes[0] !== n) nav.insertBefore(n, nav.querySelector(itemSel));
+      else nav.appendChild(n);
+    });
+  }
+  window.WardenOrder = { apply: applyOrder };
 
   function tabBtn(id, label, icon) {
     return el('button', {
@@ -419,7 +485,11 @@
     // Rename "Keychain" → "Warden" in the logo + nav without editing index.html.
     try {
       var logo = document.querySelector('#kc-root .kc-logo');
-      if (logo && !logo._wardened) { logo.innerHTML = '<span class="dot" style="color:var(--ac)">Warden</span>'; logo._wardened = true; }
+      if (logo && !logo._wardened) {
+        // Keeps the app mark (A1's apphead.js) in front of the word.
+        logo.innerHTML = '<span class="a1-app-ic" data-a1-app="warden"></span><span class="dot">Warden</span>'; logo._wardened = true;
+        if (window.A1Head) window.A1Head.fill(logo);
+      }
       document.querySelectorAll('[data-app="keychain"]').forEach(function (b) { if (/keychain/i.test(b.textContent)) b.textContent = 'Warden'; });
       document.querySelectorAll('option[value="keychain"]').forEach(function (o) { if (/keychain/i.test(o.textContent)) o.textContent = 'Warden'; });
     } catch (e) {}
@@ -428,15 +498,17 @@
   // The tabs that hold protected material — each one gates on the SAME session.
   var SECRET_TABS = {
     passwords: renderPasswords, payments: renderPayments, iddocs: renderIdDocs,
-    sensitive: renderSensitive, cloud: renderCloud,
+    apikeys: renderApiKeys, sensitive: renderSensitive, cloud: renderCloud,
   };
   // Every secret tab's panel, so lock/blank logic never has to enumerate them
   // twice (and can't drift when a seventh tab arrives).
   var SECRET_PANELS = {
     passwords: 'warden-pw-panel', payments: 'warden-payments-panel',
-    iddocs: 'warden-iddocs-panel', sensitive: 'warden-sensitive-panel',
+    iddocs: 'warden-iddocs-panel', apikeys: 'warden-apikeys-panel', sensitive: 'warden-sensitive-panel',
     cloud: 'warden-cloud-panel',
   };
+  // Which item kind each item-backed tab lists (Cloud has none).
+  var TAB_KIND = { passwords: 'login', payments: 'payment', iddocs: 'iddoc', apikeys: 'apikey', sensitive: 'sensitive' };
 
   function showTab(id) {
     activeTab = id;
@@ -531,13 +603,13 @@
     var startY = 0, startX = 0, pulling = false, dist = 0, armed = false, refreshing = false;
 
     // A pull must not start on top of something that owns the gesture itself:
-    // a drag handle (card reorder), a zoomable document, or anything inside an
-    // open modal/viewer sitting above the page.
+    // a row being reordered, a zoomable document, or anything inside an open
+    // modal/viewer sitting above the page.
     function gestureBlocked(target) {
       if (refreshing) return true;
       if (document.querySelector('.warden-overlay, .vid-viewer')) return true;
-      if (scroller.querySelector('.warden-reordering')) return true;
-      return !!(target && target.closest && target.closest('.warden-drag, .vid-stage, input, textarea, select'));
+      if (window.A1Drag && window.A1Drag.active) return true;
+      return !!(target && target.closest && target.closest('.vid-stage, input, textarea, select'));
     }
     function setPull(px) {
       dist = px;
@@ -574,6 +646,8 @@
 
     scroller.addEventListener('touchmove', function (e) {
       if (!pulling || e.touches.length !== 1) return;
+      // A long press can claim the drag after touchstart.
+      if (window.A1Drag && window.A1Drag.active) { reset(); return; }
       var dy = e.touches[0].clientY - startY;
       var dx = e.touches[0].clientX - startX;
       // Scrolled away from the top mid-gesture, pulled upward, or the gesture
@@ -619,6 +693,8 @@
     // …and tears down ID Docs, which is the one section holding decrypted BYTES
     // (object URLs for scans). Those must not outlive the session.
     try { if (window.WardenIdUI) window.WardenIdUI.reset(); } catch (e) {}
+    // API Keys holds reveal timers and expanded-row state — both go with the lock.
+    try { if (window.WardenApiKeyUI) window.WardenApiKeyUI.reset(); } catch (e) {}
     // Cloud's panel is blanked below like any other secret tab, but half its
     // chrome — upload dock, selection bar, preview, menus — lives on <body> and
     // would otherwise float above the lock card.
@@ -658,7 +734,7 @@
     var btn = el('button', { class: 'warden-btn primary' }, ['Create Warden']);
     btn.addEventListener('click', async function () {
       err.textContent = '';
-      if (pw1.value.length < 12) { err.textContent = 'Use at least 12 characters — four random words is the easiest way to get there.'; return; }
+      if (pw1.value.length < 12) { err.textContent = 'Use at least 12 characters (a passphrase is best).'; return; }
       if (pw1.value !== pw2.value) { err.textContent = 'Passwords do not match.'; return; }
       btn.disabled = true; btn.textContent = 'Encrypting…';
       try { var r = await session.setup(pw1.value, hint.value.trim()); showRecovery(r.recoveryCode, true); }
@@ -679,8 +755,12 @@
     // was opened from another tab, the new key would render into a hidden panel.
     activeTab = 'passwords';
     document.querySelectorAll('.warden-tab').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-tab') === 'passwords'); });
-    var sen = $('warden-sensitive-panel'), links = $('warden-links-panel');
-    if (sen) sen.style.display = 'none'; if (links) links.style.display = 'none';
+    // Hide EVERY other panel — setting up from Payments / ID Docs / API Keys /
+    // Cloud used to leave that tab's setup card on screen above the key.
+    Object.keys(SECRET_PANELS).forEach(function (t) {
+      var p = $(SECRET_PANELS[t]); if (p && t !== 'passwords') p.style.display = 'none';
+    });
+    var links = $('warden-links-panel'); if (links) links.style.display = 'none';
     pw.style.display = '';
     var codeBox = el('div', { class: 'warden-recovery-code' }, [code]);
     var copied = el('button', { class: 'warden-btn' }, ['Copy recovery key']);
@@ -829,7 +909,14 @@
     // fight whatever is on screen (a search being typed, a folder mid-load).
     store.startLive(function () {
       setWardenSync('synced');
-      if (activeTab !== 'cloud' && SECRET_TABS[activeTab]) SECRET_TABS[activeTab]();
+      if (activeTab === 'cloud' || !SECRET_TABS[activeTab]) return;
+      // Refill only the list when the panel is already built, so a sync that
+      // lands while you're typing in the search box doesn't rebuild the
+      // toolbar out from under the caret.
+      var kind = TAB_KIND[activeTab];
+      var panel = kind && $(KIND_PANELS[kind]);
+      if (panel && panel.querySelector('.warden-list')) refreshList(kind);
+      else SECRET_TABS[activeTab]();
     });
     bindActivity();
     // Suppressed on the recovery path so the enrol prompt doesn't collide with
@@ -921,11 +1008,10 @@
     var searching = !!currentQuery;
     var items = searching ? store.search(currentQuery).filter(function (i) { return i.kind === 'sensitive'; }) : sortSensitive(store.byKind('sensitive'));
     if (!items.length) { list.appendChild(emptyState('No secure notes yet. Store Wi-Fi passwords, lock combos, recovery codes, license keys…')); return; }
-    items.forEach(function (it) { list.appendChild(sensitiveRow(it, searching)); });
+    items.forEach(function (it) { list.appendChild(sensitiveRow(it)); });
     // Reordering a FILTERED list would be a lie: positions 0..n of a search
-    // result aren't positions in the warden. So drag is only live on the full
-    // list, and the handle explains itself when it isn't.
-    if (!searching && items.length > 1) makeReorderable(list, commitSensitiveOrder);
+    // result aren't positions in the warden. So drag is only live on the full list.
+    if (items.length > 1) makeReorderable(list, commitSensitiveOrder);
   }
   function fillPaymentList(list) {
     if (!window.WardenPayUI) { list.innerHTML = ''; list.appendChild(emptyState('Payments module not loaded.')); return; }
@@ -935,10 +1021,14 @@
     if (!window.WardenIdUI) { list.innerHTML = ''; list.appendChild(emptyState('ID Docs module not loaded.')); return; }
     window.WardenIdUI.fillList(list, hostCtx());
   }
+  function fillApiKeyList(list) {
+    if (!window.WardenApiKeyUI) { list.innerHTML = ''; list.appendChild(emptyState('API Keys module not loaded.')); return; }
+    window.WardenApiKeyUI.fillList(list, hostCtx());
+  }
   // Re-fill just the list for the active kind (used on every keystroke).
-  var KIND_PANELS = { login: 'warden-pw-panel', payment: 'warden-payments-panel', iddoc: 'warden-iddocs-panel', sensitive: 'warden-sensitive-panel' };
-  var KIND_RENDER = { login: renderPasswords, payment: renderPayments, iddoc: renderIdDocs, sensitive: renderSensitive };
-  var KIND_FILL = { login: fillLoginList, payment: fillPaymentList, iddoc: fillIdList, sensitive: fillSensitiveList };
+  var KIND_PANELS = { login: 'warden-pw-panel', payment: 'warden-payments-panel', iddoc: 'warden-iddocs-panel', apikey: 'warden-apikeys-panel', sensitive: 'warden-sensitive-panel' };
+  var KIND_RENDER = { login: renderPasswords, payment: renderPayments, iddoc: renderIdDocs, apikey: renderApiKeys, sensitive: renderSensitive };
+  var KIND_FILL = { login: fillLoginList, payment: fillPaymentList, iddoc: fillIdList, apikey: fillApiKeyList, sensitive: fillSensitiveList };
   function refreshList(kind) {
     var panel = $(KIND_PANELS[kind] || KIND_PANELS.login); if (!panel) return;
     var list = panel.querySelector('.warden-list');
@@ -947,19 +1037,21 @@
   }
 
   function toolbar(placeholder, kind) {
-    var search = el('input', { class: 'warden-search', placeholder: placeholder, value: currentQuery });
+    var search = el('input', { class: 'warden-search', placeholder: placeholder, value: currentQuery, autocomplete: 'off', spellcheck: 'false' });
     var clear = el('button', { class: 'warden-search-clear', title: 'Clear', html: '&times;', style: currentQuery ? '' : 'display:none' });
     clear.addEventListener('click', function () { currentQuery = ''; search.value = ''; clear.style.display = 'none'; refreshList(kind); search.focus(); });
     search.addEventListener('input', function () { currentQuery = search.value; clear.style.display = search.value ? '' : 'none'; refreshList(kind); });
-    var add = el('button', { class: 'warden-btn primary sm', onclick: function () { openAdd(kind); } }, ['+ Add']);
+    var add = el('button', { class: 'warden-btn primary sm warden-add', onclick: function () { openAdd(kind); }, html: PLUS_SVG + '<span>Add</span>' });
     // Settings + Lock live here (top of the section) so they're always reachable
     // without scrolling to the bottom.
-    var kids = [el('div', { class: 'warden-search-wrap' }, [search, clear]), add];
+    var kids = [el('div', { class: 'warden-search-wrap' }, [el('span', { class: 'warden-search-ic', html: SEARCH_SVG }), search, clear]), add];
     if (kind === 'login') kids.push(iconBtn('Password health', shieldIcon(), openHealth));
     kids.push(iconBtn('Settings', gearIcon(), openSettings));
     kids.push(iconBtn('Lock now', lockIcon(), function () { session.lock(); renderLock(true); }));
     return el('div', { class: 'warden-toolbar' }, kids);
   }
+  var SEARCH_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
+  var PLUS_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
   function emptyState(msg) { return el('div', { class: 'warden-empty' }, [msg]); }
 
   function siteRow(g) {
@@ -1039,32 +1131,15 @@
     return el('div', { class: 'warden-account' + (indented ? ' indented' : '') }, [main, actions]);
   }
 
-  // ── drag to reorder (shared: Payments + Sensitive Info) ────────────────────
-  // ONE engine for every reorderable list in Warden, so the two sections can
-  // never drift apart in feel. Contract: `listEl`'s direct children are the
-  // rows, each `.warden-site[data-id]`, each carrying a `.warden-drag` handle and
-  // (optionally) a `.warden-rowbody` that collapses mid-drag.
-  //
-  // Pointer Events, so mouse / touch / pen are ONE code path — HTML5 drag-and-
-  // drop is desktop-only and would have needed a separate touch implementation.
-  //
-  // Dragging is anchored to an explicit handle rather than the whole row: on a
-  // phone, "press the row and move" is indistinguishable from "scroll the
-  // list", and the row is also the tap target that expands the card. The handle
-  // carries `touch-action:none` so the browser hands us the gesture instead of
-  // scrolling.
-  //
-  // While a drag is live the list gets `.warden-reordering`, which collapses
-  // every expanded body via CSS (no re-render). That makes all rows the same
-  // height, so the target index is exact integer arithmetic instead of
-  // per-row hit-testing against ragged heights.
-  function scrollParent(node) {
-    for (var e = node.parentElement; e; e = e.parentElement) {
-      var s = getComputedStyle(e).overflowY;
-      if ((s === 'auto' || s === 'scroll') && e.scrollHeight > e.clientHeight) return e;
-    }
-    return null;
-  }
+  // ── drag to reorder (shared: Payments, Sensitive Info, API Keys) ───────────
+  // ONE engine for every reorderable list in Warden: MAGI's (dragsort.js). The
+  // contract: `listEl`'s direct children are the rows, each
+  // `.warden-site[data-id]`. A row is taken by itself -- a mouse anywhere that
+  // is not a control, a finger after a 300ms hold (a swipe still scrolls) --
+  // with no grip. An open row's body (`.warden-rowbody`) is never a handle, so
+  // its text stays selectable. Reordering a FILTERED list would be a lie
+  // (positions in a search result aren't positions in the warden), so drag is
+  // off while a search is on.
   // Pure array move. Mirrors WardenPay.moveInList (which is unit-tested) but is
   // kept local so the shell never depends on the payments module loading.
   function moveInList(list, from, to) {
@@ -1076,134 +1151,18 @@
   }
 
   function makeReorderable(listEl, onCommit) {
-    if (listEl.__reorderBound) return;
-    listEl.__reorderBound = true;
-
-    listEl.addEventListener('pointerdown', function (e) {
-      if (e.button != null && e.button > 0) return;                 // left/primary only
-      var handle = e.target.closest && e.target.closest('.warden-drag');
-      if (!handle || handle.classList.contains('disabled') || !listEl.contains(handle)) return;
-      start(e, handle);
-    });
-
-    function start(e, handle) {
-      var row = handle.closest('.warden-site');
-      var rows = Array.prototype.slice.call(listEl.children);
-      var from = rows.indexOf(row);
-      if (from < 0 || rows.length < 2) return;
-
-      e.preventDefault();
-      e.stopPropagation();                        // never let this reach the row's expand handler
-      listEl.classList.add('warden-reordering');   // uniform row heights from here on
-
-      // Measure AFTER collapsing, so `step` reflects what's on screen now.
-      var rects = rows.map(function (r) { return r.getBoundingClientRect(); });
-      var step = rows.length > 1 ? (rects[1].top - rects[0].top) : rects[0].height;
-      if (!step) { listEl.classList.remove('warden-reordering'); return; }
-
-      var scroller = scrollParent(listEl);
-      var startY = e.clientY;
-      var startScroll = scroller ? scroller.scrollTop : 0;
-      var to = from, raf = null, lastY = startY;
-
-      row.classList.add('warden-drag-active');
-      try { handle.setPointerCapture(e.pointerId); } catch (_) {}
-
-      function place(dy) {
-        row.style.transform = 'translateY(' + dy + 'px)';
-        var next = Math.max(0, Math.min(rows.length - 1, from + Math.round(dy / step)));
-        if (next === to) return;
-        to = next;
-        rows.forEach(function (r, i) {
-          if (i === from) return;
-          var shift = 0;
-          if (from < to && i > from && i <= to) shift = -step;
-          else if (from > to && i >= to && i < from) shift = step;
-          r.style.transform = shift ? 'translateY(' + shift + 'px)' : '';
-        });
+    if (!window.A1Drag) return;
+    window.A1Drag.sort(listEl, {
+      row: '.warden-site', hold: 300, ignore: '.warden-rowbody',
+      canDrag: function () { return !currentQuery; },
+      onDrop: function (from, to) {
+        var rows = Array.prototype.filter.call(listEl.children, function (r) { return r.matches('.warden-site'); });
+        // Re-append in the new order (appendChild moves an existing child), so
+        // the DOM matches the drop at once -- the save is what catches up.
+        var ordered = moveInList(rows, from, to);
+        ordered.forEach(function (r) { listEl.appendChild(r); });
+        onCommit(ordered.map(function (r) { return r.getAttribute('data-id'); }));
       }
-      // Rects are viewport-based, so a scroll moves every row equally; adding
-      // the scroll delta back keeps the dragged row under the finger AND keeps
-      // the index maths consistent with the original measurements.
-      function currentDy() { return (lastY - startY) + ((scroller ? scroller.scrollTop : 0) - startScroll); }
-
-      // Auto-scroll when dragging near the edge — without it you can't move a
-      // card past the fold on a phone.
-      function edgeScroll() {
-        raf = null;
-        if (!scroller) return;
-        var box = scroller.getBoundingClientRect();
-        var zone = 64, speed = 0;
-        if (lastY < box.top + zone) speed = -Math.ceil((box.top + zone - lastY) / 6);
-        else if (lastY > box.bottom - zone) speed = Math.ceil((lastY - (box.bottom - zone)) / 6);
-        if (speed) {
-          scroller.scrollTop += speed;
-          place(currentDy());
-          raf = requestAnimationFrame(edgeScroll);
-        }
-      }
-
-      function onMove(ev) {
-        lastY = ev.clientY;
-        place(currentDy());
-        if (raf == null) raf = requestAnimationFrame(edgeScroll);
-      }
-      function onUp() {
-        handle.removeEventListener('pointermove', onMove);
-        handle.removeEventListener('pointerup', onUp);
-        handle.removeEventListener('pointercancel', onUp);
-        if (raf != null) { cancelAnimationFrame(raf); raf = null; }
-        try { handle.releasePointerCapture(e.pointerId); } catch (_) {}
-
-        rows.forEach(function (r) { r.style.transform = ''; });
-        row.classList.remove('warden-drag-active');
-        listEl.classList.remove('warden-reordering');
-
-        if (to !== from) {
-          // Re-append in the new order (appendChild moves an existing child),
-          // so the DOM matches the drop immediately — the save is what catches
-          // up, not the other way round.
-          var ordered = moveInList(rows, from, to);
-          ordered.forEach(function (r) { listEl.appendChild(r); });
-          onCommit(ordered.map(function (r) { return r.getAttribute('data-id'); }));
-        }
-      }
-      handle.addEventListener('pointermove', onMove);
-      handle.addEventListener('pointerup', onUp);
-      handle.addEventListener('pointercancel', onUp);
-    }
-
-    // Keyboard equivalent — the handle is a real button, so ↑/↓ move the row
-    // for anyone not using a pointer at all.
-    listEl.addEventListener('keydown', function (e) {
-      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-      var handle = e.target.closest && e.target.closest('.warden-drag');
-      if (!handle || handle.classList.contains('disabled') || !listEl.contains(handle)) return;
-      var rows = Array.prototype.slice.call(listEl.children);
-      var row = handle.closest('.warden-site');
-      var from = rows.indexOf(row);
-      var to = from + (e.key === 'ArrowUp' ? -1 : 1);
-      if (from < 0 || to < 0 || to >= rows.length) return;
-      e.preventDefault();
-      var ordered = moveInList(rows, from, to);
-      ordered.forEach(function (r) { listEl.appendChild(r); });
-      handle.focus();
-      onCommit(ordered.map(function (r) { return r.getAttribute('data-id'); }));
-    });
-  }
-  // The grip glyph every drag handle uses.
-  function gripIcon() { return '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></svg>'; }
-  // A ready-made handle button. `searching` disables it: positions 0..n of a
-  // filtered list aren't positions in the real list, so reordering one would be
-  // a lie — the handle says so instead of silently doing the wrong thing.
-  function dragHandle(label, searching, onBlocked) {
-    return el('button', {
-      class: 'warden-icon warden-drag' + (searching ? ' disabled' : ''),
-      type: 'button',
-      'aria-label': searching ? 'Clear the search to reorder' : 'Reorder ' + label + ' — drag, or use the arrow keys',
-      title: searching ? 'Clear the search to reorder' : 'Drag to reorder (or focus and press ↑ / ↓)',
-      html: gripIcon(),
-      onclick: function (e) { e.stopPropagation(); if (searching && onBlocked) onBlocked(); },
     });
   }
 
@@ -1251,7 +1210,7 @@
     try { await store.saveMany(writes); }
     catch (e) { toast('Could not save the new order'); refreshList('sensitive'); }
   }
-  function sensitiveRow(it, searching) {
+  function sensitiveRow(it) {
     var hasNotes = !!(it.notes && String(it.notes).trim());
     var cfKids = (Array.isArray(it.customFields) ? it.customFields : []).filter(function (cf) { return cf && (cf.label || cf.value); }).map(function (cf) {
       return el('div', { class: 'warden-acc-line' }, [
@@ -1265,11 +1224,10 @@
     if (cfKids.length) bodyKids.push(el('div', { class: 'warden-note-cf' }, cfKids));
     if (hasNotes) bodyKids.push(el('div', { class: 'warden-note-actions' }, [iconBtn('Copy details', copyIcon(), function (e) { e.stopPropagation(); copyText(it.notes, 'Details copied'); })]));
     if (!bodyKids.length) bodyKids.push(el('div', { class: 'warden-note-text', style: 'color:var(--txm)' }, ['No details yet — tap edit to add.']));
-    // .warden-rowbody lets the shared drag engine collapse this while reordering.
+    // .warden-rowbody: the shared drag never takes a press inside it.
     var body = el('div', { class: 'warden-note-body warden-rowbody' }, bodyKids);
     body.style.display = _senOpen[it.id] ? '' : 'none';
     var head = el('div', { class: 'warden-row warden-note-head', style: 'cursor:pointer' }, [
-      dragHandle(it.title || 'this note', searching, function () { toast('Clear the search to reorder notes'); }),
       el('div', { class: 'warden-note-icon', html: cabinetIcon() }),
       el('div', { class: 'warden-row-main' }, [
         el('div', { class: 'warden-row-title' }, [it.title || 'Untitled']),
@@ -1310,10 +1268,24 @@
     panel.appendChild(list);
   }
 
+  // ── API keys panel (rendering delegated to warden-apikey-ui.js) ─────────────
+  function renderApiKeys() {
+    var panel = $('warden-apikeys-panel'); if (!panel) return;
+    if (!session || !session.isUnlocked()) { renderLock(); return; }
+    if (!store) { afterUnlock(); return; } // store not ready yet — bootstrap then re-render
+    panel.innerHTML = '';
+    if (!window.WardenApiKeyUI) { panel.appendChild(emptyState('API Keys module not loaded — check the warden-apikey.js / warden-apikey-ui.js includes.')); return; }
+    panel.appendChild(toolbar('Search API keys…', 'apikey'));
+    var list = el('div', { class: 'warden-list' });
+    fillApiKeyList(list);
+    panel.appendChild(list);
+  }
+
   // ── editor modal ───────────────────────────────────────────────────────────
   // The "+ Add" button routes here so each kind can own its own editor.
   function openAdd(kind) {
     if (kind === 'payment') { if (window.WardenPayUI) window.WardenPayUI.openEditor(null, hostCtx()); return; }
+    if (kind === 'apikey') { if (window.WardenApiKeyUI) window.WardenApiKeyUI.openEditor(null, hostCtx()); return; }
     if (kind === 'iddoc') { if (window.WardenIdUI) window.WardenIdUI.openTypePicker(hostCtx()); return; }
     openEditor(kind);
   }
@@ -1532,6 +1504,18 @@
       if (window.WardenIdFiles) window.WardenIdFiles.removeMany(atts);
       overlay.remove(); toast('All ID documents deleted'); refreshList('iddoc');
     }));
+    rows.appendChild(settingRow('Delete all API Keys', async function () {
+      var items = store.byKind('apikey');
+      if (!items.length) { toast('No API keys to delete'); return; }
+      var n = items.length;
+      var ok = await confirmUI('Permanently delete all ' + n + ' saved API key' + (n === 1 ? '' : 's') + ' and credential' + (n === 1 ? '' : 's') + '? This cannot be undone.',
+        { title: 'Delete all API Keys', okLabel: 'Delete all', danger: true });
+      if (!ok) return;
+      // Bulk-destroying credentials is as sensitive as exporting them.
+      if (!(await verifyIdentity('delete every saved API key'))) return;
+      for (var i = 0; i < items.length; i++) await store.remove(items[i].id);
+      overlay.remove(); toast('All API keys deleted'); refreshList('apikey');
+    }));
     rows.appendChild(settingRow('Delete all Sensitive Info', async function () {
       var items = store.byKind('sensitive');
       if (!items.length) { toast('No sensitive info to delete'); return; }
@@ -1663,7 +1647,7 @@
         overlay.remove();
         // Re-lock this device too — you'll unlock again with the new password.
         session.lock(); renderLock(true);
-        toast('Master password changed — please unlock with your new password');
+        toast('Master password changed — unlock with the new one. Biometric unlock was turned off on every device; turn it back on in Settings.');
       } catch (e) {
         err.textContent = e.message === 'bad-password' ? 'Current password is incorrect.' : ('Failed: ' + e.message);
         save.disabled = false; save.textContent = 'Change password';
@@ -1833,6 +1817,28 @@
       } catch (e) { status.style.color = '#E74C3C'; status.textContent = 'Import failed: ' + e.message; }
     });
 
+    // API keys from a .env file. Only credential-looking entries are taken
+    // (by variable name or a recognised key format) — see WardenApiKey.fromDotEnv.
+    // A key already in the warden (same value) is skipped, so re-importing the
+    // same file is harmless.
+    var envInput = el('input', { type: 'file', accept: '.env,.txt,text/plain', style: 'display:none' });
+    envInput.addEventListener('change', async function () {
+      var f = envInput.files[0]; envInput.value = ''; if (!f) return;
+      if (!window.WardenApiKey) { status.style.color = '#E74C3C'; status.textContent = 'API Keys module not loaded.'; return; }
+      status.style.color = 'var(--txd)'; status.textContent = 'Importing…';
+      try {
+        var found = window.WardenApiKey.fromDotEnv(await f.text());
+        var have = {};
+        store.byKind('apikey').forEach(function (k) { if (k.key) have[k.key] = true; });
+        var fresh = found.filter(function (k) { return !have[k.key]; });
+        if (fresh.length) await store.saveMany(fresh);
+        var skipped = found.length - fresh.length;
+        status.textContent = 'Imported ' + fresh.length + ' API key' + (fresh.length === 1 ? '' : 's') + (skipped ? ' (' + skipped + ' already saved)' : '') + '.';
+        toast('Imported ' + fresh.length);
+        refreshList('apikey');
+      } catch (e) { status.style.color = '#E74C3C'; status.textContent = 'Import failed: ' + e.message; }
+    });
+
     var backupInput = el('input', { type: 'file', accept: '.json,application/json', style: 'display:none' });
     backupInput.addEventListener('change', async function () {
       var f = backupInput.files[0]; backupInput.value = ''; if (!f) return;
@@ -1858,14 +1864,16 @@
       el('div', { class: 'warden-modal-title' }, ['Import / Export & Backup']),
       row('Import passwords from CSV', 'Chrome, Edge, Firefox, or Bitwarden password export.', 'Import CSV', false, function () { csvInput.click(); }),
       row('Import payment methods', 'Chromium payment export, 1Password card CSV, Bitwarden .json, or any CSV with a card-number column. (Google Wallet cannot export card numbers — no service can read them back out.)', 'Import cards', false, function () { payInput.click(); }),
-      row('Encrypted backup', 'Download an encrypted, zero-knowledge backup file — passwords, payments and notes together. Safe to store anywhere; needs your master password to open.', 'Export backup', false, exportBackup),
+      row('Import API keys from .env', 'Reads a .env file and saves each API key, token or secret it finds (ports, hosts and flags are ignored). Keys already in the warden are skipped.', 'Import .env', false, function () { envInput.click(); }),
+      row('Encrypted backup', 'Download an encrypted, zero-knowledge backup file — passwords, payments, ID docs, API keys and notes together. Safe to store anywhere; needs your master password to open.', 'Export backup', false, exportBackup),
       row('Restore backup', 'Load a previously exported encrypted backup file.', 'Restore', false, function () { backupInput.click(); }),
       row('Plain CSV export', 'UNENCRYPTED — anyone who opens the file can read every password. Use only for migrating, then delete it.', 'Export CSV', true, exportCSVUnencrypted),
       row('Plain payments export', 'UNENCRYPTED — full card numbers and security codes in a readable file. Use only to migrate, then delete it.', 'Export cards', true, exportPaymentsUnencrypted),
+      row('Plain .env export', 'UNENCRYPTED — every API key and secret as a readable .env file. Use only to set up a machine, then delete it.', 'Export .env', true, exportEnvUnencrypted),
       status,
       el('div', { class: 'warden-modal-actions' }, [el('button', { class: 'warden-btn', onclick: function () { overlay.remove(); } }, ['Close'])]),
     ]);
-    box.appendChild(csvInput); box.appendChild(payInput); box.appendChild(backupInput);
+    box.appendChild(csvInput); box.appendChild(payInput); box.appendChild(envInput); box.appendChild(backupInput);
     overlay.appendChild(box); document.body.appendChild(overlay);
 
     async function exportBackup() {
@@ -1899,6 +1907,19 @@
       download('warden-payments-UNENCRYPTED-' + dateStamp() + '.csv', toCSV(rows), 'text/csv');
       status.style.color = '#8D769A'; status.textContent = 'Exported ' + cards.length + ' card(s) as PLAIN TEXT — delete the file when done.';
     }
+    async function exportEnvUnencrypted() {
+      var AK = window.WardenApiKey;
+      var keys = AK ? AK.sortKeys(store.byKind('apikey')) : [];
+      if (!keys.length) { toast('No API keys to export'); return; }
+      if (!(await confirmUI('This writes every API key and secret to a plain .env file that anyone can read. Continue?', { title: 'Unencrypted .env export', okLabel: 'Export anyway', danger: true }))) return;
+      if (!(await verifyIdentity('export your API keys unencrypted'))) return;
+      var blocks = keys.map(function (k) {
+        var b = AK.envBlock(k);
+        return b ? '# ' + String(k.title || 'API key').replace(/[\r\n]+/g, ' ') + '\n' + b : '';
+      }).filter(Boolean);
+      download('warden-apikeys-UNENCRYPTED-' + dateStamp() + '.env', blocks.join('\n\n') + '\n', 'text/plain');
+      status.style.color = '#8D769A'; status.textContent = 'Exported ' + blocks.length + ' API key(s) as PLAIN TEXT — delete the file when done.';
+    }
   }
 
   // ── host contract for section modules (warden-pay-ui.js, warden-id-ui.js) ───
@@ -1917,7 +1938,7 @@
       iconBtn: iconBtn, emptyState: emptyState,
       // The one drag-to-reorder engine, shared so Payments and Sensitive Info
       // can never drift apart. See makeReorderable() for the DOM contract.
-      makeReorderable: makeReorderable, dragHandle: dragHandle,
+      makeReorderable: makeReorderable,
       // Rendered SVG STRINGS, not the builder functions — iconBtn() and
       // innerHTML both want markup, and handing over the function instead
       // stringifies its source into the button.
@@ -1949,6 +1970,9 @@
   // Kept local rather than added to warden-icons.js: that file is also loaded by
   // the browser extension, and ID Docs is a PWA-only section.
   function cloudIcon() { return '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19a4.5 4.5 0 0 0 .5-8.97A6 6 0 0 0 6.3 9.4 4.2 4.2 0 0 0 7 19z"/><path d="M12 12v6"/><path d="m9.5 14.5 2.5-2.5 2.5 2.5"/></svg>'; }
+  // Code brackets — reads as "developer credential" and stays distinct from
+  // the Passwords tab's key.
+  function apiIcon() { return '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 8-4 4 4 4"/><path d="m16 8 4 4-4 4"/><path d="m13.5 5-3 14"/></svg>'; }
   function idCardIcon() { return '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="11" r="2"/><path d="M5 16c.6-1.3 1.8-2 3-2s2.4.7 3 2"/><path d="M14 10h5"/><path d="M14 13.5h5"/></svg>'; }
 
   // ── styles ─────────────────────────────────────────────────────────────────
@@ -1965,7 +1989,7 @@
       // positioned child would scroll away with the content instead of hanging
       // under the header.
       '.warden-ptr{position:fixed;top:calc(env(safe-area-inset-top,0px) + 6px);left:50%;transform:translateX(-50%);',
-      '  width:34px;height:34px;border-radius:50%;background:var(--s2);border:1px solid var(--bd);',
+      '  width:34px;height:34px;border-radius:50%;background:var(--s2);border:1px solid var(--bdl);',
       '  display:flex;align-items:center;justify-content:center;color:var(--txd);',
       '  opacity:0;pointer-events:none;z-index:8;box-shadow:0 6px 18px rgba(0,0,0,.45)}',
       '.warden-ptr.armed{color:var(--acs,#8D769A);border-color:var(--ac)}',
@@ -1976,11 +2000,9 @@
       // Pointer-fine devices never see it; this is a touch gesture only.
       '@media (pointer:fine){.warden-ptr{display:none}}',
       '@media (prefers-reduced-motion:reduce){.warden-ptr.spinning .warden-ptr-spinner{animation:none}}',
-      '#kc-root{height:100dvh;overflow-y:auto;overflow-x:clip;scrollbar-width:auto;scrollbar-color:#4A4B52 var(--s1)}',
-      '#kc-root::-webkit-scrollbar{width:15px}',
-      '#kc-root::-webkit-scrollbar-track{background:var(--s1)}',
-      '#kc-root::-webkit-scrollbar-thumb{background:#4A4B52;border-radius:var(--radius-sm);border:3px solid var(--bg);min-height:50px}',
-      '#kc-root::-webkit-scrollbar-thumb:hover,#kc-root::-webkit-scrollbar-thumb:active{background:var(--ac)}',
+      // Scrollbar: drawn by warden-controls.js (themed overlay thumb that fades
+      // in while scrolling and can be dragged) — no native bar.
+      '#kc-root{height:100dvh;overflow-y:auto;overflow-x:clip}',
       // The app-hbar (branding) is already sticky top:0; the tabs stick BELOW it,
       // and the toolbar below the tabs — offsets measured live in updateStickyOffset.
       '#kc-root .app-hbar{position:sticky;top:0;z-index:7}',
@@ -1989,113 +2011,137 @@
       // — and it never dips under the notch/rounded corner in landscape.
       '#kc-root{--vpad:clamp(10px,3vw,24px)}',
       '#kc-root{--vpadl:max(var(--vpad),env(safe-area-inset-left,0px));--vpadr:max(var(--vpad),env(safe-area-inset-right,0px))}',
-      '.warden-tabs{display:flex;gap:8px;padding:12px var(--vpadr) 10px var(--vpadl);max-width:1100px;margin:0 auto;width:100%;position:sticky;top:var(--vhbar-h,60px);z-index:6;background:var(--bg)}',
+      // The tab bar is ONE segmented rail: a single hairline track holding
+      // borderless tabs, the current one a solid purple pill. Seven outlined
+      // buttons in a row read as clutter; one control with seven positions
+      // reads as navigation. The sticky bar itself stays full-width and opaque
+      // (its measured height drives every sticky offset below it); the track is
+      // drawn by ::after inside the bar's padding, behind the tabs.
+      '.warden-tabs{display:flex;gap:2px;padding:12px calc(var(--vpadr) + 5px) 8px calc(var(--vpadl) + 5px);max-width:1100px;margin:0 auto;width:100%;position:sticky;top:var(--vhbar-h,60px);z-index:6;background:var(--bg);isolation:isolate}',
+      '.warden-tabs::after{content:"";position:absolute;z-index:-1;top:8px;bottom:4px;left:var(--vpadl);right:var(--vpadr);background:var(--s1);border:1px solid var(--bd);border-radius:var(--radius);pointer-events:none}',
       // Bleed guard: extends the bar's own background 4px upward so no seam
       // can open between it and the sticky header above.
       '.warden-tabs::before{content:"";position:absolute;left:0;right:0;bottom:100%;height:5px;background:var(--bg);pointer-events:none}',
-      '.warden-tab{flex:0 0 auto;background:transparent;border:1px solid var(--bd);color:var(--txd);font-size:11px;font-weight:500;letter-spacing:1.2px;text-transform:uppercase;padding:0 14px;height:34px;border-radius:var(--radius-sm);cursor:pointer;display:inline-flex;align-items:center;gap:8px;transition:border-color .18s,color .18s}',
-      '.warden-tab:hover{color:var(--tx);border-color:var(--txd)}.warden-tab.active{background:transparent;color:var(--acs,#8D769A);border-color:var(--ac)}',
-      /* Tabs are draggable to reorder. `manipulation` keeps the browser's own
-         horizontal panning (so the strip still scrolls on touch) while dropping
-         the 300ms double-tap delay; a reorder drag arms from a long press and
-         suppresses that scrolling only once armed. */
-      '.warden-tab{touch-action:manipulation;-webkit-user-select:none;user-select:none}',
-      '.warden-tab.vdrag{z-index:5;cursor:grabbing;opacity:.97;border-color:var(--ac);color:var(--acs,#8D769A);background:transparent;box-shadow:0 10px 26px var(--shadow)}',
+      '.warden-tab{flex:1 0 auto;justify-content:center;background:transparent;border:1px solid transparent;color:var(--txd);font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase;padding:0 14px;height:34px;border-radius:var(--radius-sm);cursor:pointer;display:inline-flex;align-items:center;gap:8px;transition:background .18s,color .18s,border-color .18s}',
+      '.warden-tab:hover{color:var(--tx);background:var(--s2)}.warden-tab.active{background:var(--ac);color:var(--bg);border-color:var(--ac)}',
+      /* Tabs are draggable to reorder (A1Drag). `manipulation` keeps the
+         browser's own horizontal panning (so the strip still scrolls on touch)
+         while dropping the 300ms double-tap delay; a drag arms from a 300ms
+         hold and suppresses that scrolling only once armed. */
+      '.warden-tab{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}',
       '.warden-tab svg{display:block;width:15px;height:15px;flex-shrink:0}',
       '.warden-panel{max-width:1100px;margin:0 auto;width:100%;padding:0 var(--vpadr) calc(28px + env(safe-area-inset-bottom,0px)) var(--vpadl)}',
       // Search + Add + Settings + Lock stay pinned just below the tabs.
-      '.warden-toolbar{display:flex;gap:8px;align-items:center;margin-bottom:14px;flex-wrap:wrap;position:sticky;top:calc(var(--vhbar-h,60px) + var(--vtabs-h,54px));z-index:5;background:var(--bg);padding:8px 0 10px}',
-      '.warden-toolbar .warden-icon{width:38px;height:38px}',
-      '.warden-search-wrap{position:relative;flex:1;display:flex}',
-      '.warden-search{flex:1;background:var(--s1);border:1px solid var(--bd);color:var(--tx);border-radius:var(--radius);padding:10px 38px 10px 14px;font-size:14px;outline:none;width:100%}',
-      '.warden-search:focus{border-color:var(--ac)}',
-      '.warden-search-clear{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:26px;height:26px;border:none;background:var(--s3);color:var(--txd);border-radius:50%;font-size:17px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center}.warden-search-clear:hover{color:var(--tx);background:var(--bdl)}',
-      '.warden-list{display:flex;flex-direction:column;gap:8px}',
-      '.warden-site{background:var(--s1);border:1px solid var(--bd);border-radius:var(--radius);overflow:hidden}',
-      '.warden-row{display:flex;align-items:center;gap:12px;padding:12px 14px}',
-      '.warden-favicon{width:26px;height:26px;border-radius:6px;object-fit:contain;background:var(--s3);flex-shrink:0}',
+      '.warden-toolbar{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap;position:sticky;top:calc(var(--vhbar-h,60px) + var(--vtabs-h,54px));z-index:5;background:var(--bg);padding:14px 0 10px}',
+      '.warden-toolbar .warden-icon{width:40px;height:40px}',
+      '.warden-toolbar .warden-btn.sm{height:40px;padding:0 16px}',
+      '.warden-add svg{width:13px;height:13px}',
+      '.warden-search-wrap{position:relative;flex:1;display:flex;min-width:0}',
+      '.warden-search-ic{position:absolute;left:13px;top:50%;transform:translateY(-50%);color:var(--txm);line-height:0;pointer-events:none;transition:color .15s}',
+      '.warden-search-ic svg{width:15px;height:15px;display:block}',
+      '.warden-search-wrap:focus-within .warden-search-ic{color:var(--ac)}',
+      '.warden-search{flex:1;background:var(--field,#232428);border:1px solid var(--bdl);color:var(--tx);border-radius:var(--radius);height:40px;padding:0 38px 0 38px;font-size:13.5px;outline:none;width:100%;transition:border-color .15s,box-shadow .15s}',
+      '.warden-search:hover{border-color:#57575f}',
+      '.warden-search:focus{border-color:var(--ac);box-shadow:0 0 0 3px rgba(141,118,154,.16)}',
+      '.warden-search::placeholder{color:var(--txm)}',
+      '.warden-search-clear{position:absolute;right:7px;top:50%;transform:translateY(-50%);width:26px;height:26px;border:1px solid var(--bdl);background:transparent;color:var(--txd);border-radius:50%;font-size:17px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center}.warden-search-clear:hover{color:var(--tx);border-color:var(--ac)}',
+      '.warden-list{display:flex;flex-direction:column;gap:10px}',
+      '.warden-site{background:var(--s1);border:1px solid var(--bd);border-radius:var(--radius);overflow:hidden;transition:border-color .15s}',
+      '.warden-site:hover{border-color:var(--bdl)}',
+      '.warden-row{display:flex;align-items:center;gap:14px;padding:14px 16px;min-height:64px}',
+      '.warden-favicon{width:32px;height:32px;border-radius:8px;object-fit:contain;background:var(--s3);flex-shrink:0}',
       '.warden-lock-icon{font-size:22px}',
-      '.warden-note-icon{width:26px;flex-shrink:0;display:flex;align-items:center;justify-content:center;color:var(--ac)}.warden-note-icon svg{width:16px;height:16px;display:block}',
-      '.warden-row-main{flex:1;min-width:0}.warden-row-title{font-size:14px;font-weight:500;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-      '.warden-row-sub{font-size:12px;color:var(--txd);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}',
-      '.warden-tag{background:transparent;border:1px solid var(--bd);color:var(--txd);font-size:10.5px;font-weight:500;letter-spacing:.2px;padding:3px 9px;border-radius:5px;flex-shrink:0}',
-      '.warden-accounts{border-top:1px solid var(--bd)}',
-      '.warden-account{display:flex;align-items:center;gap:12px;padding:11px 14px;border-top:1px solid var(--bd)}.warden-account:first-child{border-top:none}',
-      '.warden-account.indented{padding-left:22px;background:var(--bg)}',
-      '.warden-acc-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:7px}',
+      '.warden-note-icon{width:32px;height:32px;border-radius:8px;background:var(--s2);flex-shrink:0;display:flex;align-items:center;justify-content:center;color:var(--ac)}.warden-note-icon svg{width:16px;height:16px;display:block}',
+      '.warden-row-main{flex:1;min-width:0}.warden-row-title{font-size:14.5px;font-weight:600;letter-spacing:-.1px;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.warden-row-sub{font-size:12.5px;color:var(--txd);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}',
+      '.warden-tag{background:var(--s2);border:1px solid var(--bd);color:var(--txd);font-size:10.5px;font-weight:500;letter-spacing:.2px;padding:4px 9px;border-radius:4px;flex-shrink:0}',
+      // An open row's details sit on a slightly deeper well than its head, so
+      // the head reads as the title and the body as its contents.
+      '.warden-accounts{border-top:1px solid var(--bd);background:#1f1f23}',
+      '.warden-account{display:flex;align-items:center;gap:14px;padding:14px 16px;border-top:1px solid var(--bd)}.warden-account:first-child{border-top:none}',
+      '.warden-account.indented{padding-left:24px;background:var(--bg)}',
+      '.warden-acc-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px}',
       '.warden-acc-line{display:flex;align-items:center;gap:8px}',
+      // A value's own copy button sits beside the value, not out at the far
+      // edge of the row where it read as orphaned (the 2FA code's did).
+      '.warden-acc-line .warden-acc-field{flex:0 1 auto}',
       '.warden-acc-field{min-width:0;flex:1;display:flex;flex-direction:column;gap:1px}',
-      '.warden-acc-flabel{font-size:9.5px;font-weight:500;color:var(--txm);text-transform:uppercase;letter-spacing:1.4px}',
-      '.warden-acc-val{font-size:13px;color:var(--tx);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.warden-acc-val.muted{color:var(--txm);font-weight:400}',
-      '.warden-acc-pw{font-size:13px;color:var(--txd);font-family:ui-monospace,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.warden-pw-dots{letter-spacing:2px}',
+      '.warden-acc-flabel{font-size:9px;font-weight:700;color:var(--txm);text-transform:uppercase;letter-spacing:1.4px}',
+      '.warden-acc-field{gap:3px}',
+      '.warden-acc-val{font-size:13.5px;color:var(--tx);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.warden-acc-val.muted{color:var(--txm);font-weight:400}',
+      '.warden-acc-pw{font-size:13px;color:var(--txd);font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.warden-pw-dots{letter-spacing:2px}',
       // Capped so a long action row can never squeeze the values it belongs to
       // down to an ellipsis; below 720px it drops to its own full-width row.
-      '.warden-acc-actions{display:flex;flex-direction:row;flex-wrap:wrap;gap:4px;flex-shrink:0;justify-content:flex-end;max-width:min(50%,320px)}',
-      '.warden-note-body{padding:0 14px 14px}',
-      '.warden-note-text{color:var(--tx);font-size:13px;line-height:1.6;white-space:pre-wrap;word-break:break-word;background:var(--s2);border:1px solid var(--bd);border-radius:var(--radius-sm);padding:12px}',
+      '.warden-acc-actions{display:flex;flex-direction:row;flex-wrap:wrap;gap:2px;flex-shrink:0;justify-content:flex-end;max-width:min(50%,320px)}',
+      '.warden-note-body{padding:0 16px 16px}',
+      '.warden-note-text{color:var(--tx);font-size:13.5px;line-height:1.65;white-space:pre-wrap;word-break:break-word;background:#1f1f23;border:1px solid var(--bd);border-radius:var(--radius-sm);padding:14px}',
       '.warden-note-actions{display:flex;justify-content:flex-end;margin-top:8px}',
-      '.warden-icon{background:transparent;border:1px solid var(--bd);color:var(--txd);width:30px;height:30px;border-radius:var(--radius-sm);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:border-color .18s,color .18s;padding:0}',
+      // Every icon button wears the MAGI outline (#4A4B52, accent on hover),
+      // in rows as much as in the toolbar.
+      '.warden-icon{background:transparent;border:1px solid var(--bdl);color:var(--txd);width:32px;height:32px;border-radius:var(--radius-sm);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:border-color .18s,color .18s,background .18s;padding:0;flex-shrink:0}',
       '.warden-icon svg{display:block;width:15px;height:15px}',
       '.warden-icon:hover{color:var(--acs,#8D769A);border-color:var(--ac)}',
-      '.warden-icon.vpay-on,.warden-icon.warden-on{color:var(--acs,#8D769A);border-color:var(--acl,rgba(141,118,154,.36))}',
-      // ── drag to reorder (Payments + Sensitive Info share this) ──
-      // touch-action:none is what stops the browser from treating a drag on the
-      // handle as a scroll gesture; without it, mobile reordering is impossible.
-      '.warden-drag{cursor:grab;touch-action:none;flex-shrink:0;background:transparent;border-color:transparent;color:var(--txm)}',
-      '.warden-drag:hover{color:var(--tx);background:var(--s3);border-color:var(--bd)}',
-      '.warden-drag:focus-visible{outline:2px solid var(--ac);outline-offset:1px;color:var(--tx)}',
-      '.warden-drag.disabled{opacity:.3;cursor:not-allowed}',
-      '.warden-drag.disabled:hover{color:var(--txm);background:transparent;border-color:transparent}',
-      // Non-dragged rows glide to their new slot; the dragged row tracks the
-      // finger with no transition so it never lags behind the pointer.
-      '.warden-reordering .warden-site{transition:transform .16s cubic-bezier(.2,.7,.3,1)}',
-      '.warden-reordering .warden-rowbody{display:none!important}',  // uniform row heights → exact index maths
-      '.warden-reordering{cursor:grabbing}',
-      '.warden-reordering .warden-site.warden-drag-active{transition:none;z-index:3;position:relative;cursor:grabbing;',
-      '  border-color:var(--ac);box-shadow:0 12px 28px rgba(0,0,0,.5);transform-origin:center}',
-      '.warden-reordering .warden-site.warden-drag-active .warden-drag{cursor:grabbing;color:var(--ac)}',
-      '@media (prefers-reduced-motion:reduce){.warden-reordering .warden-site{transition:none}}',
-      '.warden-empty{border:1px dashed var(--bd);border-radius:var(--radius);padding:34px 20px;text-align:center;color:var(--txd);font-size:13px;line-height:1.7}',
+      '.warden-modal .warden-pw-input .warden-icon{width:44px;height:auto;align-self:stretch;background:var(--field,#232428)}',
+      '.warden-icon.vpay-on,.warden-icon.warden-on{color:var(--acs,#8D769A);border-color:var(--acl,#6E5C7A)}',
+      // Open/close a row by its head; a held or dragged row is A1Drag's.
+      '.warden-site{-webkit-touch-callout:none}',
+      '.warden-empty{border:1px dashed var(--bdl);border-radius:var(--radius);padding:44px 24px;text-align:center;color:var(--txd);font-size:13px;line-height:1.7}',
       '.warden-footer{display:flex;justify-content:space-between;margin-top:18px;padding-top:12px;border-top:1px solid var(--bd)}',
-      '.warden-link-btn{background:none;border:none;color:var(--txd);font-size:12px;font-weight:500;cursor:pointer;padding:4px 8px;display:inline-flex;align-items:center;gap:7px;transition:color .15s}.warden-link-btn:hover{color:var(--acs,#8D769A)}',
+      '.warden-link-btn{background:transparent;border:1px solid var(--bdl);border-radius:var(--radius-sm);color:var(--txd);font-size:12px;font-weight:500;cursor:pointer;padding:0 12px;height:32px;display:inline-flex;align-items:center;gap:7px;transition:color .15s,border-color .15s}.warden-link-btn:hover{color:var(--acs,#8D769A);border-color:var(--ac)}',
       '.warden-link-btn svg{display:block;width:14px;height:14px}',
       // lock/setup
-      '.warden-lock{display:flex;align-items:flex-start;justify-content:center;padding:40px 16px;min-height:300px}',
-      '.warden-card{background:var(--s1);border:1px solid var(--bd);border-radius:var(--radius);padding:30px 26px;max-width:400px;width:100%;text-align:center}',
-      '.warden-lock-icon{line-height:0;margin-bottom:10px;color:var(--ac)}.warden-lock-icon svg{width:32px;height:32px;display:inline-block}',
-      '.warden-h2{font-family:var(--display,inherit);font-size:22px;font-weight:600;letter-spacing:-.2px;color:var(--tx);margin:6px 0}',
-      '.warden-sub{font-size:12.5px;color:var(--txd);line-height:1.6;margin-bottom:18px}',
-      '.warden-input{width:100%;background:var(--s2);border:1px solid var(--bd);color:var(--tx);border-radius:var(--radius);padding:11px 13px;font-size:14px;outline:none;margin-bottom:10px;font-family:inherit}',
-      '.warden-input:focus{border-color:var(--ac)}textarea.warden-input{resize:vertical;min-height:52px}',
-      '.warden-btn{width:100%;background:transparent;border:1px solid var(--bd);color:var(--tx);border-radius:var(--radius-sm);padding:12px;font-size:13.5px;font-weight:500;letter-spacing:.2px;cursor:pointer;margin-bottom:8px;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:border-color .18s,color .18s}',
+      '.warden-lock{display:flex;align-items:flex-start;justify-content:center;padding:56px 16px 40px;min-height:300px}',
+      '.warden-card{background:var(--s1);border:1px solid var(--bd);border-radius:var(--radius);padding:36px 32px 30px;max-width:420px;width:100%;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.28)}',
+      // The shield sits in a ring, the one ornament on the lock screen.
+      '.warden-lock-icon{line-height:0;margin:0 auto 16px;color:var(--ac);width:60px;height:60px;border-radius:50%;border:1px solid var(--bdl);background:var(--s2);display:flex;align-items:center;justify-content:center}.warden-lock-icon svg{width:26px;height:26px;display:block}',
+      '.warden-h2{font-family:var(--display,inherit);font-size:23px;font-weight:700;letter-spacing:-.3px;color:var(--tx);margin:4px 0 8px}',
+      '.warden-sub{font-size:13px;color:var(--txd);line-height:1.65;margin-bottom:22px}',
+      '.warden-input{width:100%;background:var(--field,#232428);border:1px solid var(--bdl,#4A4B52);transition:border-color .15s,box-shadow .15s;color:var(--tx);border-radius:var(--radius);padding:0 14px;height:44px;font-size:14px;outline:none;margin-bottom:10px;font-family:inherit}',
+      'textarea.warden-input{height:auto;padding:11px 14px;line-height:1.55}',
+      '.warden-input:hover{border-color:#57575f}',
+      '.warden-input:focus{border-color:var(--ac);box-shadow:0 0 0 3px rgba(141,118,154,.16)}textarea.warden-input{resize:vertical;min-height:52px}',
+      '.warden-btn{width:100%;min-height:42px;background:transparent;border:1px solid var(--bdl);color:var(--tx);border-radius:var(--radius-sm);padding:12px;font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase;cursor:pointer;margin-bottom:8px;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:border-color .18s,color .18s}',
       '.warden-btn svg{display:block;width:15px;height:15px;flex-shrink:0}',
-      '.warden-btn:hover{border-color:var(--txd)}.warden-btn.primary{background:transparent;color:var(--acs,#8D769A);border-color:var(--acl,rgba(141,118,154,.36))}.warden-btn.primary:hover{border-color:var(--ac)}',
-      '.warden-btn.primary:disabled{opacity:.5;cursor:not-allowed}.warden-btn.sm{width:auto;padding:10px 16px;margin:0}.warden-btn.danger{background:transparent;color:#E74C3C;border-color:#E74C3C44}',
+      '.warden-btn:hover{border-color:var(--ac)}.warden-btn.primary{background:var(--ac);color:var(--bg);border-color:var(--ac)}.warden-btn.primary:hover{border-color:var(--ac)}',
+      '.warden-btn.primary:disabled{opacity:.5;cursor:not-allowed}.warden-btn.sm{width:auto;padding:10px 16px;margin:0}.warden-btn.danger{background:transparent;color:#E74C3C;border-color:var(--bdl)}.warden-btn.danger:hover{border-color:#E74C3C}',
       '.warden-err{color:#E74C3C;font-size:12px;min-height:16px;margin-bottom:6px;text-align:left}',
       '.warden-fine{font-size:10px;color:var(--txm);margin-top:8px;letter-spacing:.3px}',
       '.warden-meter{height:5px;background:var(--s3);border-radius:3px;overflow:hidden;margin-bottom:10px}.warden-meter-fill{height:100%;width:0;background:#E74C3C;transition:width .2s,background .2s}',
-      '.warden-recovery-code{font-family:ui-monospace,monospace;font-size:16px;font-weight:500;color:var(--ac);background:var(--s2);border:1px dashed var(--bdl);border-radius:var(--radius);padding:16px;letter-spacing:1px;word-break:break-all;margin-bottom:12px;line-height:1.7}',
+      '.warden-recovery-code{font-family:var(--mono);font-size:16px;font-weight:500;color:var(--ac);background:var(--s2);border:1px dashed var(--bdl);border-radius:var(--radius);padding:16px;letter-spacing:1px;word-break:break-all;margin-bottom:12px;line-height:1.7}',
       '.warden-ack{display:flex;align-items:center;gap:9px;font-size:12px;color:var(--txd);margin:12px 0;text-align:left;cursor:pointer}',
       // modal
       // 100dvh (not vh) so a phone's collapsing URL bar can't push the modal's
       // action buttons off-screen; the insets keep it clear of notch + home bar.
-      '.warden-overlay{position:fixed;inset:0;background:rgba(14,14,16,.66);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;z-index:99998;overflow-y:auto;',
+      '.warden-overlay{position:fixed;inset:0;background:rgba(0,0,0,.62);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);display:flex;align-items:center;justify-content:center;z-index:99998;overflow-y:auto;',
       '  padding:max(16px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) max(16px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}',
-      '.warden-modal{background:var(--s2);border:1px solid #5b5b64;border-radius:var(--radius);padding:22px;width:440px;max-width:100%;max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain;box-shadow:0 0 0 1px rgba(141,118,154,.10),0 24px 70px rgba(0,0,0,.6)}',
-      '.warden-modal-title{font-family:var(--display,inherit);font-size:20px;font-weight:600;letter-spacing:-.2px;color:var(--tx);margin-bottom:18px}',
-      '.warden-field{margin-bottom:12px}.warden-flabel{display:block;font-size:10px;font-weight:500;color:var(--txm);text-transform:uppercase;letter-spacing:1.4px;margin-bottom:7px}',
+      '@keyframes warden-modal-in{from{opacity:0;transform:translateY(8px) scale(.99)}to{opacity:1;transform:none}}',
+      '@keyframes warden-sheet-in{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}',
+      // Every dialog: the title is a header divided from the form by a
+      // hairline, and the action row pins to the bottom while the form scrolls
+      // (the ::after is the breathing room under it once scrolled to the end,
+      // and the bottom padding for dialogs that have no action row).
+      '.warden-modal{background:var(--s1);border:1px solid var(--bdl);border-radius:var(--radius);padding:24px 26px 0;width:480px;max-width:100%;max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain;box-shadow:0 24px 70px rgba(0,0,0,.6);animation:warden-modal-in .18s cubic-bezier(.2,.7,.3,1)}',
+      '.warden-modal::after{content:"";display:block;height:22px}',
+      '.warden-modal-title{font-family:var(--display,inherit);font-size:19px;font-weight:700;letter-spacing:-.2px;color:var(--acp,#8D769A);margin:0 -26px 20px;padding:0 26px 16px;border-bottom:1px solid var(--bd)}',
+      '.warden-field{margin-bottom:14px}.warden-flabel{display:block;font-size:9px;font-weight:700;color:var(--txm);text-transform:uppercase;letter-spacing:1.4px;margin-bottom:7px}',
       '.warden-field .warden-input{margin-bottom:0}select.warden-input{cursor:pointer}',
       '.warden-pw-input{display:flex;gap:6px}.warden-pw-input .warden-input{flex:1}',
       // flex-basis 120px: a 4-button row (the generator) wraps to 2x2 rather
       // than shrinking every label into an ellipsis on a phone.
       '.warden-modal-actions{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}.warden-modal-actions .warden-btn{width:auto;flex:1 1 120px;margin:0;white-space:nowrap}',
-      '.warden-setting-row{display:block;width:100%;text-align:left;background:var(--s2);border:1px solid var(--bd);color:var(--tx);border-radius:var(--radius);padding:13px 15px;font-size:13.5px;font-weight:600;cursor:pointer;margin-bottom:8px}.warden-setting-row:hover{border-color:var(--ac)}',
+      // Only a dialog's OWN action row (its direct child) pins; a row of
+      // buttons nested inside a section of the form scrolls with it.
+      '.warden-modal>.warden-modal-actions{position:sticky;bottom:0;z-index:2;background:var(--s1);margin:20px -26px 0;padding:14px 26px;border-top:1px solid var(--bd)}',
+      '.warden-modal>.warden-modal-actions:last-child{margin-bottom:-22px;padding-bottom:calc(14px + env(safe-area-inset-bottom,0px))}',
+      '@media (prefers-reduced-motion:reduce){.warden-modal{animation:none}}',
+      '.warden-setting-row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--s2);border:1px solid var(--bd);color:var(--tx);border-radius:var(--radius);padding:14px 16px;font-size:13.5px;font-weight:500;cursor:pointer;margin-bottom:8px;transition:border-color .18s,background .18s}.warden-setting-row:hover{border-color:var(--ac)}',
+      '.warden-setting-row::after{content:"";margin-left:auto;width:7px;height:7px;border-right:1.5px solid var(--txm);border-top:1.5px solid var(--txm);transform:rotate(45deg);flex-shrink:0}',
       '.warden-ie-row{display:flex;align-items:center;gap:12px;background:var(--s2);border:1px solid var(--bd);border-radius:var(--radius);padding:12px 14px;margin-bottom:8px}',
       '.warden-ie-title{font-size:13px;font-weight:500;color:var(--tx)}.warden-ie-desc{font-size:11px;color:var(--txd);line-height:1.5;margin-top:2px}',
       // health dashboard
       '.warden-health-top{display:flex;align-items:center;gap:16px;margin-bottom:18px}',
       '.warden-health-score{position:relative;width:92px;height:92px;flex-shrink:0}',
-      '.warden-health-num{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:600}',
+      '.warden-health-num{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:500;font-variant-numeric:tabular-nums}',
       '.warden-health-label{font-size:16px;font-weight:600;color:var(--tx)}.warden-health-sub{font-size:12px;color:var(--txd);margin-top:2px}',
       '.warden-health-cat{display:flex;align-items:center;gap:10px;background:var(--s2);border:1px solid var(--bd);border-radius:var(--radius);padding:11px 13px;margin-bottom:6px;cursor:pointer}',
       '.warden-health-cat:hover{border-color:var(--bdl)}',
@@ -2108,18 +2154,18 @@
       '.warden-mini-edit{color:var(--txd);display:flex}',
       // totp / custom fields / history
       '.warden-totp-main{display:flex;align-items:center;gap:8px}',
-      '.warden-totp-code{font-family:ui-monospace,monospace;font-size:15px;font-weight:500;letter-spacing:1px;color:var(--ac)}',
+      '.warden-totp-code{font-family:var(--sans,inherit);font-variant-numeric:tabular-nums;font-size:15px;font-weight:500;letter-spacing:1px;color:var(--ac)}',
       '.warden-totp-bar{width:34px;height:4px;background:var(--s3);border-radius:2px;overflow:hidden;flex-shrink:0}.warden-totp-bar>div{height:100%;width:100%;background:var(--ac);transition:width 1s linear}',
       '.warden-cf-row{display:flex;gap:6px;margin-bottom:6px}.warden-cf-row .warden-input{flex:1;min-width:0}',
       '.warden-hist-row{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--bd)}',
-      '.warden-hist-pw{flex:1;font-family:ui-monospace,monospace;font-size:12px;color:var(--txd);word-break:break-all}',
+      '.warden-hist-pw{flex:1;font-family:var(--mono);font-size:12px;color:var(--txd);word-break:break-all}',
       '.warden-hist-date{font-size:10px;color:var(--txm);flex-shrink:0}',
       '.warden-note-cf{margin-top:10px;display:flex;flex-direction:column;gap:6px}',
       '.warden-note-cf .warden-acc-flabel{color:var(--txm)}',
       // generator
-      '.warden-gen-out{font-family:ui-monospace,monospace;font-size:16px;color:var(--ac);background:var(--s2);border:1px solid var(--bd);border-radius:var(--radius);padding:16px;word-break:break-all;text-align:center;margin-bottom:14px;min-height:24px}',
+      '.warden-gen-out{font-family:var(--mono);font-size:16px;color:var(--ac);background:var(--s2);border:1px solid var(--bd);border-radius:var(--radius);padding:16px;word-break:break-all;text-align:center;margin-bottom:14px;min-height:24px}',
       '.warden-gen-tabs,.warden-gen-len{display:flex;gap:8px;margin-bottom:12px}.warden-gen-len{align-items:center;justify-content:space-between;font-size:12px;color:var(--txd)}',
-      '.warden-gen-tab{flex:1;background:var(--s2);border:1px solid var(--bd);color:var(--txd);border-radius:var(--radius-sm);padding:8px;font-size:12px;font-weight:500;cursor:pointer}.warden-gen-tab.active{background:transparent;color:var(--acs,#8D769A);border-color:var(--ac)}',
+      '.warden-gen-tab{flex:1;background:transparent;border:1px solid var(--bdl);color:var(--txd);border-radius:var(--radius-sm);padding:8px;font-size:12px;font-weight:500;cursor:pointer}.warden-gen-tab.active{background:var(--ac);color:var(--bg);border-color:var(--ac)}',
       '.warden-gen-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.warden-gen-opt{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--txd);cursor:pointer}',
       '.warden-range{width:100%;accent-color:var(--ac)}.warden-gen-len .warden-range{flex:1;margin-left:12px}',
       '.warden-toast.show{opacity:1!important}',
@@ -2132,7 +2178,7 @@
       // Touch ergonomics are keyed off pointer:coarse (a touch laptop needs the
       // big targets too), never off width.
       '@media (max-width:1024px){',
-      '  .warden-toolbar{padding:8px 0}',
+      '  .warden-toolbar{padding:12px 0 8px}',
       '  .warden-health-top{gap:12px}',
       '}',
       // The stacked value lines and the action row stop fighting for the same
@@ -2144,21 +2190,28 @@
       '@media (max-width:640px){',
       // Tabs scroll horizontally instead of wrapping into a second sticky row
       // that would eat a third of a phone screen.
-      '  .warden-tabs{padding-top:10px;padding-bottom:8px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}',
+      '  .warden-tabs{overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:10px var(--vpadr) 6px var(--vpadl);gap:4px}',
+      '  .warden-tabs::after{display:none}',
+      '  .warden-tab{border-color:var(--bd)}',
       '  .warden-tabs::-webkit-scrollbar{display:none}',
-      '  .warden-tab{font-size:11px;padding:0 12px;height:36px;letter-spacing:.9px;white-space:nowrap}',
+      '  .warden-tab{flex:0 0 auto;font-size:10.5px;padding:0 12px;height:36px;letter-spacing:.9px;white-space:nowrap}',
       // Search takes a row of its own; Add sits left, the icon cluster right.
-      '  .warden-toolbar{gap:8px;margin-bottom:10px}',
+      '  .warden-toolbar{gap:8px;margin-bottom:10px;padding:12px 0 8px}',
       '  .warden-search-wrap{flex:1 0 100%}',
-      '  .warden-toolbar .warden-btn.sm{margin-right:auto;padding:9px 14px}',
-      '  .warden-row{gap:10px;padding:11px 12px}',
-      '  .warden-account{padding:11px 12px}',
-      '  .warden-account.indented{padding-left:16px}',
-      '  .warden-note-body{padding:0 12px 12px}',
-      '  .warden-modal{width:100%;border-radius:14px;padding:18px 16px}',
-      '  .warden-modal-title{font-size:18px;margin-bottom:14px}',
-      '  .warden-card{padding:24px 18px}',
-      '  .warden-lock{padding:24px 4px}',
+      '  .warden-toolbar .warden-btn.sm{margin-right:auto;padding:0 16px}',
+      '  .warden-row{gap:12px;padding:12px 14px;min-height:60px}',
+      '  .warden-account{padding:12px 14px}',
+      '  .warden-account.indented{padding-left:18px}',
+      '  .warden-note-body{padding:0 14px 14px}',
+      // Phones: every dialog is a bottom sheet — full width, rising from the
+      // bottom edge where the thumb already is, with a grab bar on top.
+      '  .warden-overlay{align-items:flex-end;padding:max(12px,env(safe-area-inset-top,0px)) 0 0}',
+      '  .warden-modal{width:100%;max-width:none!important;border-radius:16px 16px 0 0;border-bottom:0;padding:18px 16px 0;max-height:calc(100dvh - max(12px,env(safe-area-inset-top,0px)));animation:warden-sheet-in .24s cubic-bezier(.2,.8,.3,1)}',
+      '  .warden-modal::before{content:"";display:block;width:36px;height:4px;border-radius:2px;background:var(--bdl);margin:-8px auto 12px}',
+      '  .warden-modal-title{font-size:17px;margin:0 -16px 16px;padding:0 16px 14px}',
+      '  .warden-modal>.warden-modal-actions{margin-left:-16px;margin-right:-16px;padding-left:16px;padding-right:16px}',
+      '  .warden-card{padding:30px 20px 24px}',
+      '  .warden-lock{padding:28px 0}',
       '  .warden-search{font-size:16px}',              // 16px stops iOS input zoom
       '  .warden-input{font-size:16px}',
       '  .warden-empty{padding:26px 16px}',
@@ -2176,7 +2229,6 @@
       '  .warden-tab{padding:0 10px;gap:6px}',
       '  .warden-cf-row{flex-wrap:wrap}.warden-cf-row .warden-input{flex:1 1 100%}',
       '  .warden-cf-row .warden-icon{margin-left:auto}',
-      '  .warden-modal{padding:16px 13px}',
       '  .warden-modal-actions .warden-btn{flex:1 1 100%}',
       '  .warden-gen-grid{grid-template-columns:1fr}',
       '  .warden-acc-actions{gap:6px}',
@@ -2185,14 +2237,14 @@
       // dropped (it sticks after a tap on touch devices).
       '@media (pointer:coarse){',
       '  .warden-icon{width:38px;height:38px}',
-      '  .warden-toolbar .warden-icon{width:40px;height:40px}',
+      '  .warden-toolbar .warden-icon{width:42px;height:42px}',
+      '  .warden-toolbar .warden-btn.sm{height:42px}',
+      '  .warden-search{height:42px}',
       '  .warden-tab{height:38px}',
       '  .warden-search-clear{width:30px;height:30px}',
-      '  .warden-link-btn{padding:8px 10px}',
-      '  .warden-setting-row{padding:15px}',
-      '  .warden-icon:hover{color:var(--txd);border-color:var(--bd)}',
-      '  .warden-drag{color:var(--txd)}',   // visible without a hover to reveal it
-      '  .warden-drag:hover{color:var(--txd);background:transparent;border-color:transparent}',
+      '  .warden-link-btn{height:38px}',
+      '  .warden-setting-row{padding:15px 16px}',
+      '  .warden-icon:hover{color:var(--txd);border-color:var(--bdl)}',
       '}',
     ].join('');
     document.head.appendChild(el('style', { id: 'warden-ui-styles', html: css }));
@@ -2205,12 +2257,29 @@
     document.body.classList.toggle('warden-active', !!vis); // scopes the wide page scrollbar to Warden
     if (vis && !$('warden-tabs')) activate();
   }
+  function consumeTabHash() {
+    try {
+      var m = /^#wardentab=([a-z]+)/.exec(location.hash || '');
+      if (!m || !(SECRET_TABS[m[1]] || m[1] === 'links')) return;
+      // Drop the hash and record the tab in ?wardentab, so a reload lands where
+      // the user is instead of on whatever tab the url first opened with.
+      var p = new URLSearchParams(location.search); p.set('wardentab', m[1]);
+      history.replaceState(history.state, '', location.pathname + '?' + p.toString());
+      if ($('warden-tabs')) showTab(m[1]); else activeTab = m[1];
+    } catch (e) {}
+  }
   function boot() {
     if (!window.WardenCrypto || !window.WardenStore || !window.WardenSession) { return setTimeout(boot, 200); }
     VC = window.WardenCrypto; WardenStore = window.WardenStore; WardenSession = window.WardenSession;
     // Deep link: ?wardentab=passwords|payments|sensitive (e.g. from the Warden
     // extension's gear) opens Warden directly on that tab.
     try { var vt = new URLSearchParams(location.search).get('wardentab'); if (SECRET_TABS[vt] || vt === 'links') activeTab = vt; } catch (e) {}
+    // An ALREADY-open Warden gets the same ask as #wardentab=<tab>.<nonce>: the
+    // extension's gear only changes the hash, so the page switches tabs without
+    // reloading (an unlocked session and half-typed edits survive). The nonce
+    // makes a repeat click on the same tab still fire hashchange.
+    consumeTabHash();
+    window.addEventListener('hashchange', consumeTabHash);
     // Poll for visibility (the nav toggles #kc-root display); cheap + robust
     // against the many code paths that can switch programs.
     setInterval(tick, 500);

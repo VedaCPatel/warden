@@ -39,7 +39,8 @@ const WardenDB = (() => {
     return {
       connections: Array.isArray(d && d.connections) ? d.connections : [],
       colmap: Array.isArray(d && d.colmap) ? d.colmap : null,
-      savedAt: (d && d.savedAt) || 0
+      savedAt: (d && d.savedAt) || 0,
+      tabOrder: Array.isArray(d && d.tabOrder) ? d.tabOrder : null
     };
   }
 

@@ -22,7 +22,6 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 (function (root) {
-  // From warden-config.js, which every context loads first.
   const _C = (typeof self !== "undefined" && self.WARDEN_CFG) || {};
   const WORKER_URL = _C.VAULT_URL || "";
   const WARDEN_KEY  = _C.WORKER_KEY || "";
@@ -33,6 +32,7 @@
   const VC = root.WardenCrypto || (typeof require !== "undefined" ? require("./warden-crypto.js") : null);
   const VPay = root.WardenPay || (typeof require !== "undefined" ? require("./warden-pay.js") : null);
   const VId  = root.WardenId  || (typeof require !== "undefined" ? require("./warden-id.js")  : null);
+  const VAK  = root.WardenApiKey || (typeof require !== "undefined" ? require("./warden-apikey.js") : null);
 
   // Where ID-document scans live. The same Worker + KV namespace the web app
   // uploads to; what it holds is AES-GCM ciphertext under a random key, so the
@@ -190,7 +190,14 @@
   // display data only — never a full number, never a CVV. See WardenPay.summarize.
   async function paymentSummaries() {
     const list = await payments();
-    return VPay ? list.map((c) => VPay.summarize(c)) : list;
+    if (!VPay) return [];
+    return list.map((card) => {
+      const fields = VPay.autofillValues(card);
+      return {
+        ...VPay.summarize(card),
+        hasNumber: !!fields.number, hasExpMonth: !!fields.expMonth, hasExpYear: !!fields.expYear,
+      };
+    });
   }
 
   // ── ID documents ───────────────────────────────────────────────────────────
@@ -212,16 +219,30 @@
   // document number itself, and never a decrypted scan.
   async function idDocSummaries() {
     const list = await idDocs();
-    if (!VId) return list;
+    if (!VId) return [];
     return list.map((d) => {
       const s = VId.summarize(d);
+      const attachment = VId.allAttachments(d)[0]?.att;
+      const scan = attachment && !attachment.pending && (attachment.size || 0) <= 12 * 1024 * 1024
+        ? { mime: attachment.mime || "", extension: String(attachment.name || "").match(/\.[a-z0-9]+$/i)?.[0] || "" }
+        : null;
       return {
         id: d.id, docType: d.docType, title: s.title, typeLabel: s.typeLabel,
         subtitle: s.subtitleFull, masked: s.masked, hasNumber: !!s.number,
+        hasGroup: !!String(d.group || "").trim(), sensitive: VId.isSensitive(d), scan,
         expiry: s.expirationShort, expiryState: s.expiryState, badge: s.badge,
         files: s.attachments, thumb: (s.cover && s.cover.thumb) || "",
       };
     });
+  }
+
+  // ── API keys ───────────────────────────────────────────────────────────────
+  // Same one decrypt path — `kind:'apikey'` is the only plaintext on the doc.
+  // Read from the warden already fetched for this popup, so the API Keys tab
+  // costs no extra Worker call or Firestore read.
+  async function apiKeys() {
+    const out = await decryptKind("apikey");
+    return VAK ? VAK.sortKeys(out) : out;
   }
 
   // ── attachment bytes ───────────────────────────────────────────────────────
@@ -309,6 +330,8 @@
     biometricAvailable, biometricLabel, unlockWithBiometric, getBioLink,
     // payments
     payments, paymentById, paymentSummaries, decryptKind,
+    // API keys
+    apiKeys,
     // ID documents
     idDocs, idDocById, idDocSummaries, attachmentBytes, attachmentBlob, decryptBytes, FILES_URL,
     // auth freshness (gates CVV release)

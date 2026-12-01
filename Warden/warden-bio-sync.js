@@ -28,6 +28,9 @@
   // Her Pages origin, from warden-config.js. Empty would make the origin
   // checks below reject everything, which is the safe direction to fail.
   var _ORIGIN = String((self.WARDEN_CFG || {}).APP_ORIGIN || '');
+  function live() {
+    try { return !!chrome.runtime.id; } catch (_) { return false; }
+  }
   var DEVICE_ID_KEY = 'warden.warden.deviceId';
   var DEVICE_KEY_KEY = 'warden.warden.deviceKey';
   var BIO_APP = 'warden';
@@ -47,6 +50,7 @@
 
   var last = null;
   function sync() {
+    if (!live()) { clearInterval(poll); return; }
     var cur = read();
     var complete = !!(cur.deviceId && cur.deviceKeyB64 && cur.credId);
     var payload = complete ? cur : null;
@@ -56,10 +60,10 @@
     try { chrome.runtime.sendMessage({ action: 'wardenBioSync', link: payload }, function () { void chrome.runtime.lastError; }); } catch (e) {}
   }
 
-  sync();
   // Catch changes made while this tab stays open (e.g. enabling biometrics in
   // Settings without a reload). Cheap: three localStorage reads.
   var poll = setInterval(sync, 3000);
+  sync();
   document.addEventListener('visibilitychange', function () { if (!document.hidden) sync(); });
   window.addEventListener('storage', sync);
   window.addEventListener('pagehide', function () { clearInterval(poll); });
@@ -77,8 +81,7 @@
   // BEFORE the button is clicked, because its fallback (window.open) is only
   // allowed inside the click's own user gesture.
   window.addEventListener('message', function (e) {
-    if (e.source !== window) return;
-    if (e.origin && e.origin.indexOf(_ORIGIN) !== 0) return;
+    if (!live() || e.source !== window || e.origin !== _ORIGIN) return;
     var d = e.data;
     if (!d || d.source !== 'tradehub-warden') return;
 
@@ -116,8 +119,7 @@
   // waits for our ack; if the extension isn't installed nothing answers and the
   // page falls back to opening plain tabs on its own.
   window.addEventListener('message', function (e) {
-    if (e.source !== window) return;
-    if (e.origin && e.origin.indexOf(_ORIGIN) !== 0) return;
+    if (!live() || e.source !== window || e.origin !== _ORIGIN) return;
     var d = e.data;
     if (!d || d.source !== 'warden-page' || d.action !== 'openLinkGroup') return;
     var urls = Array.isArray(d.urls) ? d.urls.filter(Boolean) : [];

@@ -15,7 +15,7 @@ importScripts('warden-config.js');
 // expired / never unlocked, it reports locked and the content script shows an
 // "unlock" hint instead of credentials.
 
-importScripts("warden-crypto.js", "warden-pay.js", "warden-id.js", "warden-pw-core.js");
+importScripts("warden-crypto.js", "warden-pay.js", "warden-id.js", "warden-apikey.js", "warden-pw-core.js");
 
 function normalize(url) {
   if (!url) return null;
@@ -120,6 +120,131 @@ async function openLinksAsGroup(urls, groupName, colorHex) {
   try { await chrome.tabs.update(ids[0], { active: true }); } catch (_) {}
   return ids.length;
 }
+
+// ── Grouped tabs keep their page across a restart ────────────────────────────
+// The browser saves every tab group, and when it starts again it puts each
+// grouped tab back on the URL it saved, over the page the session restored. It
+// only saves a tab's URL on a navigation with a user gesture (or one the
+// browser makes itself). Our openers (TaskHub's _tnOpenTab, LifeHub, TradeHub's
+// MAGI launch) open a BLANK tab inside the click and then point it at the page
+// from script, and by then the click's one gesture is spent on opening the tab.
+// A tab opened that way from a grouped tab joins the group with about:blank
+// saved, so after the next restart it shows about:blank instead of MAGI (Tony,
+// 2026-10-17; measured in a copy of his profile: ungrouped, the same tab
+// restores fine). No page can repair it, because a later replaceState, even
+// inside a real click, never reaches the saved group. So it is done here:
+//  1. A tab that began blank with an opener, once its first page has loaded
+//     inside a group, is taken out of the group and put straight back. Adding
+//     a tab to a group saves its URL as it is now.
+//  2. A grouped tab that turns into about:blank goes one step back in its
+//     history, to the page it held. The browser saves that navigation, so the
+//     next restart is clean as well. This is always on, not only in the first
+//     minute after a start: the reset can land later (a slow start after the PC
+//     was off a while, or a restored tab that only loads when it is clicked),
+//     and a worker that slept has forgotten any start-up window (Tony,
+//     2026-10-20: MAGI still came back blank, with MAGI one step back). Nobody
+//     navigates a grouped tab to about:blank on purpose; a tab that really is
+//     blank has no history, so the step back fails quietly.
+const BLANK_OPENED_KEY = "blankOpenedTabs";   // storage.session: [tabId] of tabs that began blank
+const NO_GROUP = -1;
+// At most this many steps back per tab in STEP_BACK_WINDOW_MS, so a history of
+// several blank entries can be walked but nothing can loop.
+const STEP_BACK_MAX = 3;
+const STEP_BACK_WINDOW_MS = 30000;
+const stepBacks = new Map();   // tabId -> [time of each step back]
+
+function isBlankUrl(u) { return !u || u === "about:blank"; }
+async function loadBlankOpened() {
+  try { const d = await chrome.storage.session.get(BLANK_OPENED_KEY); return new Set(d[BLANK_OPENED_KEY] || []); }
+  catch (_) { return new Set(); }
+}
+async function saveBlankOpened(set) {
+  try { await chrome.storage.session.set({ [BLANK_OPENED_KEY]: Array.from(set) }); } catch (_) {}
+}
+// Out of the group and back in, at the same place in the strip. A group that
+// vanished when its only tab left is made again with the same look.
+async function regroupTab(tab) {
+  const groupId = tab.groupId;
+  let look = null;
+  try { look = await chrome.tabGroups.get(groupId); } catch (_) { look = null; }
+  await chrome.tabs.ungroup([tab.id]);
+  try { await chrome.tabs.group({ groupId, tabIds: [tab.id] }); }
+  catch (_) {
+    const g = await chrome.tabs.group({ createProperties: { windowId: tab.windowId }, tabIds: [tab.id] });
+    if (look) { try { await chrome.tabGroups.update(g, { title: look.title, color: look.color, collapsed: look.collapsed }); } catch (_) {} }
+  }
+  try { await chrome.tabs.move(tab.id, { index: tab.index }); } catch (_) {}
+}
+async function stepBackIfBlank(tabId) {
+  try {
+    const t = await chrome.tabs.get(tabId);
+    if (t.url !== "about:blank" || t.groupId === NO_GROUP) return;
+    const now = Date.now();
+    const recent = (stepBacks.get(tabId) || []).filter((x) => now - x < STEP_BACK_WINDOW_MS);
+    if (recent.length >= STEP_BACK_MAX) return;
+    recent.push(now);
+    stepBacks.set(tabId, recent);
+    await chrome.tabs.goBack(tabId);
+  } catch (_) { /* gone, or no history: a blank tab that really is blank */ }
+}
+async function healBlankGroupTabs() {
+  let tabs = [];
+  try { tabs = await chrome.tabs.query({ url: "about:blank" }); } catch (_) { tabs = []; }
+  for (const t of tabs) if (t.groupId !== NO_GROUP) await stepBackIfBlank(t.id);
+}
+
+chrome.tabs.onCreated.addListener(async (tab) => {
+  if (tab.openerTabId == null || !isBlankUrl(tab.pendingUrl || tab.url)) return;
+  const set = await loadBlankOpened();
+  set.add(tab.id);
+  await saveBlankOpened(set);
+});
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  stepBacks.delete(tabId);
+  const set = await loadBlankOpened();
+  if (set.delete(tabId)) await saveBlankOpened(set);
+});
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+  if (changeInfo.url === "about:blank" && tab && tab.groupId !== NO_GROUP) {
+    setTimeout(() => stepBackIfBlank(tabId), 500);
+    return;
+  }
+  if (changeInfo.status !== "complete" || !tab || !/^https?:/i.test(tab.url || "")) return;
+  const set = await loadBlankOpened();
+  if (!set.delete(tabId)) return;
+  await saveBlankOpened(set);
+  if (tab.groupId === NO_GROUP) return;
+  try { await regroupTab(tab); } catch (_) {}
+});
+// Switching to a tab that is blank (a restored tab loads only then) puts it
+// right, before the reset has been seen anywhere else.
+chrome.tabs.onActivated.addListener(({ tabId }) => { stepBackIfBlank(tabId); });
+// On every browser start, and when this extension is installed or reloaded
+// (which also repairs a tab that went blank before this code existed). The
+// browser resets grouped tabs some time after it starts, so look a few times.
+function startHeal() {
+  for (const ms of [4000, 12000, 30000, 60000]) setTimeout(healBlankGroupTabs, ms);
+}
+chrome.runtime.onStartup.addListener(startHeal);
+chrome.runtime.onInstalled.addListener(startHeal);
+
+// Reconnect the Warden bridge in tabs open during an extension update.
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  if (reason !== "install" && reason !== "update") return;
+  const appUrl = (self.WARDEN_CFG || {}).APP_URL;
+  if (!appUrl) return;
+  let tabs = [];
+  try { tabs = await chrome.tabs.query({ url: appUrl + "*" }); } catch (_) {}
+  for (const tab of tabs) {
+    if (tab.discarded || tab.id == null) continue;
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        files: ["warden-config.js", "warden-bio-sync.js"]
+      });
+    } catch (_) {}
+  }
+});
 
 // NOTE: the Trading Auto Launch used to ask us to wrap its tabs into a named
 // "Trading Analysis" tab group; that whole feature was removed at Tony's request.
