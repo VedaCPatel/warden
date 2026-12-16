@@ -23,8 +23,9 @@
 // Payments are stricter. This script NEVER receives a card number, CVV or
 // billing address — only masked summaries (nickname, network, last 4, expiry)
 // to draw the list. When you pick a card, it sends just the item id; the
-// background decrypts and fills the fields itself (see wardenFillCard). So a
-// compromised page context has nothing to steal here even mid-checkout.
+// background decrypts and fills the fields itself (see wardenFillCard). The
+// dropdown is a closed shadow root, items only respond to trusted clicks, and it
+// never opens for zero-size or off-screen fields, so page script cannot pick one.
 //
 // ID documents follow the payments rule for TEXT — masked summaries only, and
 // the background does the filling. The ONE exception is attaching a scan to an
@@ -164,6 +165,16 @@
     if (IS_TOP && isLoginField(elm)) return "login";
     return "";
   }
+  // Only offer autofill for a field the user can actually see. Pages have focused
+  // zero-size or off-screen inputs to open the dropdown for a field the user
+  // never chose. File inputs are exempt: sites often hide them behind a styled button.
+  function onPage(elm) {
+    if (elm.tagName === "INPUT" && String(elm.type || "").toLowerCase() === "file") return true;
+    let r;
+    try { r = elm.getBoundingClientRect(); } catch (e) { return false; }
+    if (!r.width || !r.height) return false;
+    return r.right + window.scrollX > 0 && r.bottom + window.scrollY > 0;
+  }
   // The upload field a scan should go into: the one the dropdown is anchored to
   // if it takes this type, else the first visible one on the page that does.
   function pickFileInput(mime, name) {
@@ -276,7 +287,7 @@
     if (box) return;
     box = document.createElement("div");
     box.style.cssText = "display:none;position:absolute;z-index:2147483647;top:0;left:0;";
-    shadow = box.attachShadow({ mode: "open" });
+    shadow = box.attachShadow({ mode: "closed" });
     const style = document.createElement("style");
     style.textContent = `
       .v-wrap{font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#26272A;border:1px solid #4A4B52;border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.55);overflow:hidden;min-width:230px;max-width:340px}
@@ -384,7 +395,9 @@
     wrap.innerHTML = mode === "payment" ? renderCards(state)
       : mode === "iddoc" ? renderIdDocs(state, wantsFile)
       : renderLogins(state);
-    wrap.querySelectorAll(".v-item").forEach((n) => n.addEventListener("click", () => {
+    wrap.querySelectorAll(".v-item").forEach((n) => n.addEventListener("click", (e) => {
+      // Only a real user click picks an item, never a scripted .click() or dispatchEvent.
+      if (!e.isTrusted) return;
       if (mode === "iddoc") {
         const doc = state.docs.filter((d) => d.id === n.getAttribute("data-id"))[0];
         if (doc) useIdDoc(doc);
@@ -443,6 +456,7 @@
     hide();
     const nextMode = fieldMode(elm);
     if (!nextMode) return;
+    if (!onPage(elm)) return;
     const activeRequest = request;
     anchor = elm;
     const state = await (nextMode === "payment" ? getCards() : nextMode === "iddoc" ? getIdDocs() : getCreds());
