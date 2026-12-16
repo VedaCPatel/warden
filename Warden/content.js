@@ -254,6 +254,7 @@
       if (request !== activeRequest) return;
       if (!r.ok) {
         note(r.locked ? "Warden locked — open the Warden popup to unlock."
+          : r.error === "stale-auth" ? "Unlock Warden again to attach this scan."
           : r.error === "pending" ? "That scan hasn't finished uploading yet."
           : r.error === "too-large" ? "That scan is too large to attach."
           : "Couldn't attach that scan here.");
@@ -446,7 +447,7 @@
   }
   function canFillId(doc, elm, wantsFile, authFresh) {
     const idFill = self.WardenIdFill;
-    if (wantsFile) return !!doc.scan && idFill.fileAccepts(elm, doc.scan.mime, doc.scan.extension);
+    if (wantsFile) return !!doc.scan && (!doc.sensitive || authFresh) && idFill.fileAccepts(elm, doc.scan.mime, doc.scan.extension);
     const field = idFill.classify(elm);
     if (field === "id-group") return doc.hasGroup;
     const typeMatches = field === "id-number" || idFill.NUMBER_TOKENS_BY_TYPE[doc.docType]?.includes(field);

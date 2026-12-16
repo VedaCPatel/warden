@@ -298,14 +298,18 @@
       });
     });
   }
-  function attachToActiveTab(d) {
+  async function attachToActiveTab(d) {
     VP.touchSession();
+    if (VID.isSensitive(d) && !VP.authFresh()) {
+      if (!(await stepUp("attach this " + VID.typeLabel(d).toLowerCase()))) return;
+    }
     withActiveTab((tabId) => {
       toast("Attaching…");
       chrome.runtime.sendMessage({ action: "wardenAttachIdFile", id: d.id, tabId }, (r) => {
         void chrome.runtime.lastError;
         if (!r || !r.ok) {
-          return toast(r && r.error === "no-field" ? "No file-upload field found on this page"
+          return toast(r && r.error === "stale-auth" ? "Unlock again to attach this scan"
+            : r && r.error === "no-field" ? "No file-upload field found on this page"
             : r && r.error === "too-large" ? "That scan is too large to attach"
               : r && r.error === "rejected" ? "This page won't accept that file type"
                 : "Couldn't attach the scan");

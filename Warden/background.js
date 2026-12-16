@@ -660,6 +660,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   // extension's ISOLATED world (invisible to the page) and are written straight
   // into the input — after which the page can read them, which is precisely
   // what the user asked for by choosing to attach the document.
+  // Sensitive types (an SSN card) also need fresh auth, as their number does.
   //
   // Base64 rather than a typed array: structured-cloning a multi-megabyte
   // Uint8Array through chrome.runtime is dramatically slower and, in MV3,
@@ -676,8 +677,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         if (!resumed || !VP.isUnlocked()) { sendResponse({ ok: false, locked: true }); return; }
         const doc = await VP.idDocById(message.id);
         if (!doc) { sendResponse({ ok: false, error: "not-found" }); return; }
+        // Same rule as the number in wardenFillIdDoc: a sensitive document's scan
+        // shows the number in full, so it needs a fresh credential check too.
+        if (self.WardenId.isSensitive(doc) && !VP.authFresh()) { sendResponse({ ok: false, error: "stale-auth" }); return; }
 
-        const entries = self.WardenId.allAttachments(doc);
+        const entries =self.WardenId.allAttachments(doc);
         if (!entries.length) { sendResponse({ ok: false, error: "no-file" }); return; }
         // A specific file when the dropdown named one; otherwise the front /
         // first page, which is what "attach my licence" means.
