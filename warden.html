@@ -992,33 +992,55 @@ window.kcDownloadFileData = function(dataUrl, name, mime) {
 };
 
 // ── Cloudflare KV file storage for Keychain (Tony) + Links (Veda) ─────────
-// Replaces base64-in-Firestore. Each app has its own KV namespace via the
-// free `warden-files` worker. Only the URL rides in Firestore, so files sync
-// (viewable + downloadable) on every device with no 900KB limit.
+// Replaces base64-in-Firestore. Keychain and Links share the files worker's
+// single `warden` bucket. The worker stores only ciphertext under a random
+// key, so files are AES-GCM encrypted client-side; the per-file key/IV ride
+// in Firestore with the URL, so files sync to every device with no 900KB limit.
 const KC_CLOUD_BASE = (window.WARDEN_CONFIG&&window.WARDEN_CONFIG.filesWorker)||'';
 const KC_CLOUD_MAX  = 25 * 1024 * 1024; // KV value limit (free plan)
+function _kcB64u(bytes){let s='';for(const b of bytes)s+=String.fromCharCode(b);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+function _kcUnB64u(str){const s=atob(String(str).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(s,c=>c.charCodeAt(0));}
 function _kcMakeCloud(bucket) {
   const base = KC_CLOUD_BASE + '/' + bucket + '/f/';
   return {
     async upload(key, file) {
       if (file.size > KC_CLOUD_MAX) { const e = new Error('too-large'); e.tooLarge = true; throw e; }
       const u = base + encodeURIComponent(key);
+      const k = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, await file.arrayBuffer());
       const resp = await fetch(u, {
         method: 'PUT',
-        headers: {
-          'Content-Type': file.type || 'application/octet-stream',
-          'X-File-Name': encodeURIComponent(file.name || 'document'),
-        },
-        body: file,
+        headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': 'blob' },
+        body: ct,
       });
       if (!resp.ok) throw new Error('upload ' + resp.status);
-      return u;
+      return { url: u, fileKey: _kcB64u(new Uint8Array(await crypto.subtle.exportKey('raw', k))), fileIv: _kcB64u(iv) };
+    },
+    async read(url, fileKey, fileIv, mime) {
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error('download ' + resp.status);
+      const k = await crypto.subtle.importKey('raw', _kcUnB64u(fileKey), 'AES-GCM', false, ['decrypt']);
+      const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: _kcUnB64u(fileIv) }, k, await resp.arrayBuffer());
+      return new Blob([pt], { type: mime || 'application/octet-stream' });
     },
     async remove(key) { if (!key) return; try { await fetch(base + encodeURIComponent(key), { method: 'DELETE' }); } catch (_) {} },
   };
 }
-window.KcCloud   = _kcMakeCloud('keychain'); // Tony's Keychain
-window.VdkcCloud = _kcMakeCloud('links');    // Veda's Links
+window.KcCloud   = _kcMakeCloud('warden'); // Tony's Keychain
+window.VdkcCloud = _kcMakeCloud('warden'); // Veda's Links
+
+// Open/download an encrypted cloud doc: fetch, decrypt, hand the blob to the browser.
+window.kcOpenCloudDoc = async function(url, fileKey, fileIv, mime, name, dl) {
+  try {
+    const blob = await window.KcCloud.read(url, fileKey, fileIv, mime);
+    const u = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = u; a.rel = 'noopener noreferrer';
+    if (dl) a.download = name || 'document'; else a.target = '_blank';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(u), 60000);
+  } catch (e) { console.error('kcOpenCloudDoc error:', e); alert('Could not open file.'); }
+};
 
 // Shared: upload one pending doc entry (from _kcDocs/_vdkcDocs) to KV.
 // Keeps a local IDB cache, sets storageUrl/storagePath, clears fileData.
@@ -1035,7 +1057,7 @@ window._kcUploadDocEntry = async function(d, statusPrefix, cloud) {
   if (file.size <= KC_CLOUD_MAX) {
     try {
       setS('uploading…', 'uploading');
-      d.storageUrl = await cloud.upload(key, file);
+      const up = await cloud.upload(key, file); d.storageUrl = up.url; d.fileKey = up.fileKey; d.fileIv = up.fileIv;
       d.storagePath = key;
       d.fileData = '';                 // no base64 in Firestore anymore
       d.saved = true; d.file = null; d._origFile = null;
@@ -1075,7 +1097,7 @@ window._kcMigrateConnsToCloud = async function(conns, cloud, onProgress) {
     const key = it.fileId || ('kf_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8));
     try {
       const file = new File([blob], it.fileName || 'document', { type: it.mimeType || blob.type || 'application/octet-stream' });
-      it.storageUrl = await cloud.upload(key, file);
+      const up = await cloud.upload(key, file); it.storageUrl = up.url; it.fileKey = up.fileKey; it.fileIv = up.fileIv;
       it.storagePath = key;
       it.fileId = key;
       it.fileData = '';               // slim the Firestore doc
@@ -1738,8 +1760,8 @@ function renderItem(item,ii,ci){
       const surl=item.storageUrl||'';
       const fdata=item.fileData||'';
       const canView=fdata||surl||fid;
-      const viewAct=fdata?`kcOpenFileData('${fdata}','${esc(item.mimeType||'')}')`:surl?`(()=>{const _a=document.createElement('a');_a.href='${surl}';_a.target='_blank';_a.rel='noopener noreferrer';document.body.appendChild(_a);_a.click();document.body.removeChild(_a);})()`:`KcFileStore.view('${fid}','${esc(item.mimeType||'')}')`;
-      const dlAct=fdata?`kcDownloadFileData('${fdata}','${nm}','${esc(item.mimeType||'')}')`:surl?`(()=>{const _a=document.createElement('a');_a.href='${surl}?dl=1';_a.target='_blank';_a.rel='noopener noreferrer';document.body.appendChild(_a);_a.click();document.body.removeChild(_a);})()`:`KcFileStore.download('${fid}','${nm}','${esc(item.mimeType||'')}')`;
+      const viewAct=fdata?`kcOpenFileData('${fdata}','${esc(item.mimeType||'')}')`:(surl&&item.fileKey)?`kcOpenCloudDoc('${surl}','${esc(item.fileKey)}','${esc(item.fileIv||'')}','${esc(item.mimeType||'')}','${nm}',0)`:surl?`(()=>{const _a=document.createElement('a');_a.href='${surl}';_a.target='_blank';_a.rel='noopener noreferrer';document.body.appendChild(_a);_a.click();document.body.removeChild(_a);})()`:`KcFileStore.view('${fid}','${esc(item.mimeType||'')}')`;
+      const dlAct=fdata?`kcDownloadFileData('${fdata}','${nm}','${esc(item.mimeType||'')}')`:(surl&&item.fileKey)?`kcOpenCloudDoc('${surl}','${esc(item.fileKey)}','${esc(item.fileIv||'')}','${esc(item.mimeType||'')}','${nm}',1)`:surl?`(()=>{const _a=document.createElement('a');_a.href='${surl}?dl=1';_a.target='_blank';_a.rel='noopener noreferrer';document.body.appendChild(_a);_a.click();document.body.removeChild(_a);})()`:`KcFileStore.download('${fid}','${nm}','${esc(item.mimeType||'')}')`;
       return `<div class="kc-item-row" data-ci="${ci}" data-ii="${ii}"><span class="kc-link-name" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${nm}"><span style="display:inline-flex;align-items:center;gap:4px;vertical-align:middle"><svg width="12" height="13" viewBox="0 0 24 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="17" x2="16" y2="17"/><line x1="8" y1="9" x2="10" y2="9"/></svg> ${nm}</span></span>
         <div class="kc-link-btns">
           ${canView?`<button class="kc-icon-btn visit" onclick="${viewAct}">View</button>`:''}
@@ -1908,7 +1930,7 @@ window.kcOpenEdit=function(i){
       case 'username': addUF(item.label,item.value); break;
       case 'info': infoTexts.push(item.text||''); break;
       case 'doc':
-        _kcDocs.push({id:kcDocId(),displayName:item.displayName||item.fileName,fileName:item.fileName,fileId:item.fileId||'',mimeType:item.mimeType||'',storageUrl:item.storageUrl||'',storagePath:item.storagePath||'',fileData:item.fileData||'',saved:true});
+        _kcDocs.push({id:kcDocId(),displayName:item.displayName||item.fileName,fileName:item.fileName,fileId:item.fileId||'',mimeType:item.mimeType||'',storageUrl:item.storageUrl||'',storagePath:item.storagePath||'',fileData:item.fileData||'',fileKey:item.fileKey||'',fileIv:item.fileIv||'',saved:true});
         break;
     }
   });
@@ -1958,7 +1980,7 @@ window.kcSaveModal=async function(){
   });
   _kcDocs.filter(d=>!d.toDelete).forEach(d=>{
     if(d.fileData||d.fileId||d.storageUrl)
-      items.push({type:'doc',fileName:d.displayName||d.fileName,fileId:d.fileId||'',mimeType:d.mimeType||'',storageUrl:d.storageUrl||'',storagePath:d.storagePath||'',fileData:d.fileData||''});
+      items.push({type:'doc',fileName:d.displayName||d.fileName,fileId:d.fileId||'',mimeType:d.mimeType||'',storageUrl:d.storageUrl||'',storagePath:d.storagePath||'',fileData:d.fileData||'',fileKey:d.fileKey||'',fileIv:d.fileIv||''});
   });
   const infoText=document.getElementById('kc-f-info').value.trim();
   if(infoText)items.push({type:'info',text:infoText});
