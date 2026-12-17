@@ -106,7 +106,7 @@
       }
 
       // Same contract for ID documents: a frame with nothing to fill stays
-      // SILENT, so the frame that owns the form wins the broadcast reply.
+      // SILENT.
       if (msg.action === "wardenDoFillIdDoc") {
         let out = { filled: 0, number: false };
         try { if (self.WardenIdFill) out = self.WardenIdFill.fill(msg.values); } catch (e) {}

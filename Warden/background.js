@@ -612,7 +612,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   // ── autofill a chosen ID document's TEXT fields ──
   // Called from the page dropdown (fills the asking frame) or the popup's Fill
-  // (message.tabId set → broadcast; the frame that owns the form answers).
+  // (message.tabId set → top frame only; decrypted ID data is never broadcast to
+  // the tab's other, possibly third-party, frames).
   //
   // The document number rides along unless the document is one of the sensitive
   // types (an SSN card) AND no real credential has been presented recently —
@@ -634,7 +635,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         const includeNumber = !sensitive || VP.authFresh();
         const values = self.WardenId.autofillValues(doc, { includeNumber });
 
-        const opts = frameId != null ? { frameId } : {};
+        const opts = { frameId: frameId != null ? frameId : 0 }; // never broadcast decrypted ID data
         const r = await new Promise((res) => {
           try {
             chrome.tabs.sendMessage(tabId, { action: "wardenDoFillIdDoc", values }, opts, (resp) => {
@@ -661,6 +662,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   // into the input — after which the page can read them, which is precisely
   // what the user asked for by choosing to attach the document.
   // Sensitive types (an SSN card) also need fresh auth, as their number does.
+  // The popup path targets frame 0 only; the page dropdown targets its own frame.
   //
   // Base64 rather than a typed array: structured-cloning a multi-megabyte
   // Uint8Array through chrome.runtime is dramatically slower and, in MV3,
@@ -695,7 +697,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
         const b64 = btoa(bin);
 
-        const opts = frameId != null ? { frameId } : {};
+        const opts = { frameId: frameId != null ? frameId : 0 }; // never broadcast decrypted ID data
         const r = await new Promise((res) => {
           try {
             chrome.tabs.sendMessage(tabId, {
