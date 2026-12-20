@@ -9,7 +9,7 @@ const ok = (n, c, e) => {
   else { fail++; console.log('  FAIL ' + n + (e !== undefined ? '  -> ' + String(e).slice(0, 300) : '')); }
 };
 
-const src = fs.readFileSync(path.join(__dirname, '..', 'warden.html'), 'utf8');
+const src = fs.readFileSync(path.join(__dirname, '..', 'warden.html'), 'utf8').replace(/\r\n/g, '\n');
 const grab = (re, name) => { const m = src.match(re); ok(name + ' found', !!m); if (!m) process.exit(1); return m[0]; };
 
 const escSrc = grab(/function esc\([^\n]*/, 'esc');
