@@ -1736,40 +1736,59 @@ function renderItem(item,ii,ci){
       const fav=item.url?`<img class="kc-favicon" src="${window.kcFavicon?window.kcFavicon(item.url,item.name):''}" data-kcurl="${esc(item.url)}" width="16" height="16" alt="" onerror="this.style.visibility='hidden'">`:'';
       return `<div class="kc-item-row" data-ci="${ci}" data-ii="${ii}">${fav}<span class="kc-link-name">${nm}</span>
         <div class="kc-link-btns">
-          ${item.url?`<button class="kc-icon-btn visit" onclick="kcVisit('${esc(item.url)}')">Visit</button>`:''}
-          ${item.url?`<button class="kc-icon-btn copy-btn" title="Copy" onclick="kcCopy('${esc(item.url)}')">${COPY_SVG}</button>`:''}
+          ${item.url?`<button class="kc-icon-btn visit" data-act="visit">Visit</button>`:''}
+          ${item.url?`<button class="kc-icon-btn copy-btn" title="Copy" data-act="copy">${COPY_SVG}</button>`:''}
         </div></div>`;
     }
     case 'email':
       return `<div class="kc-item-row" data-ci="${ci}" data-ii="${ii}"><span class="kc-type-ic">${KC_TYPE_IC.email}</span><span class="kc-link-name">${esc(item.value)}</span>
-        <div class="kc-link-btns"><button class="kc-icon-btn copy-btn" title="Copy" onclick="kcCopy('${esc(item.value)}')">${COPY_SVG}</button></div></div>`;
+        <div class="kc-link-btns"><button class="kc-icon-btn copy-btn" title="Copy" data-act="copy">${COPY_SVG}</button></div></div>`;
     case 'phone':
       return `<div class="kc-item-row" data-ci="${ci}" data-ii="${ii}"><span class="kc-type-ic">${KC_TYPE_IC.phone}</span><span class="kc-link-name">${esc(item.value)}</span>
-        <div class="kc-link-btns"><button class="kc-icon-btn copy-btn" title="Copy" onclick="kcCopy('${esc(item.value)}')">${COPY_SVG}</button></div></div>`;
+        <div class="kc-link-btns"><button class="kc-icon-btn copy-btn" title="Copy" data-act="copy">${COPY_SVG}</button></div></div>`;
     case 'username':
       return `<div class="kc-item-row" data-ci="${ci}" data-ii="${ii}"><span class="kc-type-ic">${KC_TYPE_IC.user}</span>
         ${item.label?`<span class="kc-link-label">${esc(item.label)}</span>`:''}
         <span class="kc-link-name">${esc(item.value)}</span>
-        <div class="kc-link-btns"><button class="kc-icon-btn copy-btn" title="Copy" onclick="kcCopy('${esc(item.value)}')">${COPY_SVG}</button></div></div>`;
+        <div class="kc-link-btns"><button class="kc-icon-btn copy-btn" title="Copy" data-act="copy">${COPY_SVG}</button></div></div>`;
     case 'info':
       return `<div class="kc-item-row kc-info-row" data-ci="${ci}" data-ii="${ii}"><div class="kc-info-text">${esc(item.text)}</div></div>`;
     default: return '';
     case 'doc':{
       const nm=esc(item.fileName||'Document');
-      const fid=item.fileId||'';
-      const surl=item.storageUrl||'';
-      const fdata=item.fileData||'';
-      const canView=fdata||surl||fid;
-      const viewAct=fdata?`kcOpenFileData('${fdata}','${esc(item.mimeType||'')}')`:(surl&&item.fileKey)?`kcOpenCloudDoc('${surl}','${esc(item.fileKey)}','${esc(item.fileIv||'')}','${esc(item.mimeType||'')}','${nm}',0)`:surl?`(()=>{const _a=document.createElement('a');_a.href='${surl}';_a.target='_blank';_a.rel='noopener noreferrer';document.body.appendChild(_a);_a.click();document.body.removeChild(_a);})()`:`KcFileStore.view('${fid}','${esc(item.mimeType||'')}')`;
-      const dlAct=fdata?`kcDownloadFileData('${fdata}','${nm}','${esc(item.mimeType||'')}')`:(surl&&item.fileKey)?`kcOpenCloudDoc('${surl}','${esc(item.fileKey)}','${esc(item.fileIv||'')}','${esc(item.mimeType||'')}','${nm}',1)`:surl?`(()=>{const _a=document.createElement('a');_a.href='${surl}?dl=1';_a.target='_blank';_a.rel='noopener noreferrer';document.body.appendChild(_a);_a.click();document.body.removeChild(_a);})()`:`KcFileStore.download('${fid}','${nm}','${esc(item.mimeType||'')}')`;
+      const canView=item.fileData||item.storageUrl||item.fileId;
       return `<div class="kc-item-row" data-ci="${ci}" data-ii="${ii}"><span class="kc-link-name" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${nm}"><span style="display:inline-flex;align-items:center;gap:4px;vertical-align:middle"><svg width="12" height="13" viewBox="0 0 24 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="17" x2="16" y2="17"/><line x1="8" y1="9" x2="10" y2="9"/></svg> ${nm}</span></span>
         <div class="kc-link-btns">
-          ${canView?`<button class="kc-icon-btn visit" onclick="${viewAct}">View</button>`:''}
-          ${canView?`<button class="kc-icon-btn visit" title="Download" onclick="${dlAct}">${KCI.download}</button>`:''}
+          ${canView?`<button class="kc-icon-btn visit" data-act="view">View</button>`:''}
+          ${canView?`<button class="kc-icon-btn visit" title="Download" data-act="dl">${KCI.download}</button>`:''}
         </div></div>`;
     }
   }
 }
+
+// Row buttons act on the stored item, never on JS built from it (D-508).
+function kcItemAction(btn){
+  const row=btn.closest('.kc-item-row');if(!row)return;
+  const c=conns[+row.dataset.ci];const item=c&&(c.items||[])[+row.dataset.ii];if(!item)return;
+  const act=btn.dataset.act;
+  if(act==='visit')return window.kcVisit(item.url);
+  if(act==='copy')return window.kcCopy(item.type==='link'?item.url:item.value);
+  if(act==='view'||act==='dl')return kcDocAction(item,act==='dl');
+}
+function kcDocAction(item,dl){
+  const nm=item.fileName||'Document',mime=item.mimeType||'';
+  if(item.fileData)return dl?window.kcDownloadFileData(item.fileData,nm,mime):window.kcOpenFileData(item.fileData,mime);
+  if(item.storageUrl&&item.fileKey)return window.kcOpenCloudDoc(item.storageUrl,item.fileKey,item.fileIv||'',mime,nm,dl?1:0);
+  if(item.storageUrl){
+    if(!/^https?:\/\//i.test(item.storageUrl))return;
+    const a=document.createElement('a');a.href=item.storageUrl+(dl?'?dl=1':'');a.target='_blank';a.rel='noopener noreferrer';
+    document.body.appendChild(a);a.click();document.body.removeChild(a);return;
+  }
+  if(item.fileId)return dl?window.KcFileStore.download(item.fileId,nm,mime):window.KcFileStore.view(item.fileId,mime);
+}
+document.getElementById('kc-conns-list')?.addEventListener('click',e=>{
+  const b=e.target.closest('[data-act]');if(b)kcItemAction(b);
+});
 
 // ═══════════════════════════════════════════════════════════
 // DRAG — MAGI's, through dragsort.js (window.A1Drag)
@@ -1912,13 +1931,13 @@ function clearModal(){
 }
 window.kcOpenAdd=function(){
   editIdx=null;window.kcModalColor=defC();
-  document.getElementById('kc-modal-title').innerHTML=`<span id="kc-modal-dot" style="background:${window.kcModalColor}"></span>Add Connection`;
+  kcSetModalTitle('Add Connection');
   clearModal();renderPalette('kc-color-palette',window.kcModalColor);
   document.getElementById('kc-modal').style.display='flex';document.getElementById('kc-f-name').focus();
 };
 window.kcOpenEdit=function(i){
-  editIdx=i;const c=conns[i];window.kcModalColor=c.color||defC();
-  document.getElementById('kc-modal-title').innerHTML=`<span id="kc-modal-dot" style="background:${window.kcModalColor}"></span>Edit Connection`;
+  editIdx=i;const c=conns[i];window.kcModalColor=kcSafeColor(c.color);
+  kcSetModalTitle('Edit Connection');
   clearModal();
   document.getElementById('kc-f-name').value=c.name||'';
   const infoTexts=[];
@@ -2000,6 +2019,13 @@ window.kcAddPhoneField=function(){addPF('');};
 function addUF(lbl,val){const el=document.getElementById('kc-username-fields');const row=document.createElement('div');row.className='kc-link-field-row';row.innerHTML=`<input placeholder="Platform (e.g. Twitter)" value="${esc(lbl||'')}" autocomplete="off"/><input placeholder="@username" value="${esc(val||'')}" autocomplete="off"/><button class="kc-remove-link" onclick="this.parentElement.remove()">×</button>`;el.appendChild(row);}
 window.kcAddUsernameField=function(){addUF('','');};
 
+// Only palette colours reach the DOM; legacy hex maps to its pastel (D-508).
+function kcSafeColor(c){const p=window._pastelize?window._pastelize(c):c;return pal().indexOf(p)>=0?p:defC();}
+function kcSetModalTitle(text){
+  const t=document.getElementById('kc-modal-title');t.textContent='';
+  const dot=document.createElement('span');dot.id='kc-modal-dot';dot.style.background=window.kcModalColor;
+  t.append(dot,text);
+}
 function renderPalette(id,sel){const el=document.getElementById(id);if(!el)return;el.innerHTML=pal().map(c=>`<div class="kc-color-dot ${sel===c?'selected':''}" style="background:${c}" onclick="kcPickColor(this,'${c}')"></div>`).join('');}
 window.kcPickColor=function(dot,c){window.kcModalColor=c;document.querySelectorAll('#kc-color-palette .kc-color-dot').forEach(d=>d.classList.remove('selected'));dot.classList.add('selected');const d=document.getElementById('kc-modal-dot');if(d)d.style.background=c;};
 
