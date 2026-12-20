@@ -1275,7 +1275,7 @@ window.vdkcSyncFilesClick = () => _kcRunSyncButton('vd-kc-syncfiles-btn', () => 
       savedAt: Date.now()
     });
     try {
-      _kcLastOwnSaveAt = Date.now();
+      _kcLastSavedAt = payload.savedAt;
       await setDoc(kcDocRef, payload, { merge: true });
       console.log("Imported " + data.connections.length + " connection(s) into " + WCFG.docs.links + ". Reload Warden to see them.");
       return true;
@@ -1288,7 +1288,7 @@ window.vdkcSyncFilesClick = () => _kcRunSyncButton('vd-kc-syncfiles-btn', () => 
 
   // ── Links: WCFG.docs.links (dashboards/warden_links) ──────────────────────
   const kcDocRef = doc(db, WCFG.docs.links);
-  let _kcLastOwnSaveAt = 0, _kcSaveTimer = null;
+  let _kcLastSavedAt = 0, _kcSaveTimer = null;
   // The same doc carries `tabOrder` — the Warden tab-bar order, shared with the
   // Launcher extension (which already polls this doc through keychain-sync, so
   // mirroring it costs no extra read). It is announced on EVERY snapshot, own
@@ -1299,7 +1299,11 @@ window.vdkcSyncFilesClick = () => _kcRunSyncButton('vd-kc-syncfiles-btn', () => 
     if (!snap.exists()) return;
     const d = snap.data();
     if (Array.isArray(d.tabOrder)) window.dispatchEvent(new CustomEvent("fb-kc-taborder", { detail: d.tabOrder }));
-    if (Date.now() - _kcLastOwnSaveAt < 6000) return;   // skip our own echo
+    // Echoes are recognised exactly (same as the vault listener below), not by a
+    // time window: a 6s window also swallowed another device's save, which our
+    // next whole-array save then erased (D-510).
+    if (snap.metadata && snap.metadata.hasPendingWrites) return;   // our write, not yet acked
+    if (d.savedAt && d.savedAt === _kcLastSavedAt) return;          // server copy of our write
     const sig = JSON.stringify([d.connections || null, d.colmap || null]);
     if (sig === _kcLastSig) return;
     _kcLastSig = sig;
@@ -1320,7 +1324,6 @@ window.vdkcSyncFilesClick = () => _kcRunSyncButton('vd-kc-syncfiles-btn', () => 
     catch(e) { console.warn("Keychain load failed:", e); return null; }
   };
   window._fbSaveKeychain = (getState) => {
-    _kcLastOwnSaveAt = Date.now();
     if (_kcSaveTimer) clearTimeout(_kcSaveTimer);
     _kcSaveTimer = setTimeout(async () => {
       try {
@@ -1330,10 +1333,9 @@ window.vdkcSyncFilesClick = () => _kcRunSyncButton('vd-kc-syncfiles-btn', () => 
           colmap: (Array.isArray(s.colmap) && s.colmap.length > 0) ? s.colmap : null,
           savedAt: Date.now()
         });
-        _kcLastOwnSaveAt = Date.now();
+        _kcLastSavedAt = payload.savedAt;
         // merge: keep fields this writer doesn't own (tabOrder).
         await setDoc(kcDocRef, payload, { merge: true });
-        _kcLastOwnSaveAt = Date.now();
         window.dispatchEvent(new CustomEvent("fb-kc-saved"));
       } catch(e) {
         console.error("Keychain save failed:", e.code, e.message, e);
