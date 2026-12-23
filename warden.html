@@ -1336,6 +1336,10 @@ window.vdkcSyncFilesClick = () => _kcRunSyncButton('vd-kc-syncfiles-btn', () => 
         _kcLastSavedAt = payload.savedAt;
         // merge: keep fields this writer doesn't own (tabOrder).
         await setDoc(kcDocRef, payload, { merge: true });
+        // The last delivered state is no longer the cloud's: forget it, or another
+        // device undoing this save would look like "no change" (D-537). Only after
+        // the ack, so the rollback of a rejected save doesn't erase the local edit.
+        _kcLastSig = null;
         window.dispatchEvent(new CustomEvent("fb-kc-saved"));
       } catch(e) {
         console.error("Keychain save failed:", e.code, e.message, e);
