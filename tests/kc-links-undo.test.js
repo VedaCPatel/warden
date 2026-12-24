@@ -73,5 +73,25 @@ const X = [{ id: 'a' }], Y = [{ id: 'a' }, { id: 'b' }];
   // Unchanged connections (e.g. a tab drag elsewhere) still don't repaint.
   listener(snap({ connections: X, savedAt: at + 1, tabOrder: ['x'] }));
   ok('unchanged connections not redelivered', remote().length === 2, remote().length);
+
+  // D-627: a save succeeds, then the next one is rejected. The rollback to the
+  // first save must not replace the local edit.
+  let now = at + 1000;
+  Date.now = () => ++now;
+  const Z = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  stubs.window._fbSaveKeychain(() => ({ connections: Y }));
+  await timers.pop()();
+  const acked = writes[writes.length - 1].savedAt;
+  listener(snap({ connections: Y, savedAt: acked }));
+  rejectSave = true;
+  stubs.window._fbSaveKeychain(() => ({ connections: Z }));
+  await timers.pop()();
+  ok('rejected save used a later savedAt', writes[writes.length - 1].savedAt > acked);
+  listener(snap({ connections: Y, savedAt: acked }));
+  ok('rollback to our last acked save not delivered', remote().length === 2, remote().length);
+
+  // Another device's change is still delivered afterwards.
+  listener(snap({ connections: X, savedAt: now + 1000 }));
+  ok('remote edit after a rejected save delivered', remote().length === 3, remote().length);
   process.exit(fail ? 1 : 0);
 })();

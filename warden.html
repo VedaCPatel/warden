@@ -1288,7 +1288,7 @@ window.vdkcSyncFilesClick = () => _kcRunSyncButton('vd-kc-syncfiles-btn', () => 
 
   // ── Links: WCFG.docs.links (dashboards/warden_links) ──────────────────────
   const kcDocRef = doc(db, WCFG.docs.links);
-  let _kcLastSavedAt = 0, _kcSaveTimer = null;
+  let _kcLastSavedAt = 0, _kcAckedSavedAt = 0, _kcSaveTimer = null;
   // The same doc carries `tabOrder` — the Warden tab-bar order, shared with the
   // Launcher extension (which already polls this doc through keychain-sync, so
   // mirroring it costs no extra read). It is announced on EVERY snapshot, own
@@ -1303,7 +1303,9 @@ window.vdkcSyncFilesClick = () => _kcRunSyncButton('vd-kc-syncfiles-btn', () => 
     // time window: a 6s window also swallowed another device's save, which our
     // next whole-array save then erased (D-510).
     if (snap.metadata && snap.metadata.hasPendingWrites) return;   // our write, not yet acked
-    if (d.savedAt && d.savedAt === _kcLastSavedAt) return;          // server copy of our write
+    // Server copy of our write, or the rollback to our last acked one after a
+    // rejected save, which must not erase the local edit (D-627).
+    if (d.savedAt && (d.savedAt === _kcLastSavedAt || d.savedAt === _kcAckedSavedAt)) return;
     const sig = JSON.stringify([d.connections || null, d.colmap || null]);
     if (sig === _kcLastSig) return;
     _kcLastSig = sig;
@@ -1340,6 +1342,7 @@ window.vdkcSyncFilesClick = () => _kcRunSyncButton('vd-kc-syncfiles-btn', () => 
         // device undoing this save would look like "no change" (D-537). Only after
         // the ack, so the rollback of a rejected save doesn't erase the local edit.
         _kcLastSig = null;
+        _kcAckedSavedAt = payload.savedAt;
         window.dispatchEvent(new CustomEvent("fb-kc-saved"));
       } catch(e) {
         console.error("Keychain save failed:", e.code, e.message, e);
